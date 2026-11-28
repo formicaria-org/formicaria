@@ -1156,6 +1156,7 @@ def the_shell(ff: Path, work: Path) -> None:
         check(who, "Home keeps its editing across a reload, with the section pinned to it",
               "Continue" not in shown and pinned is True, f"cards {shown[:160]!r}; pinned {pinned}")
         home_arranged(m, who)
+        journal_pressed_low(m, who)
         # Web, a section; the one box opens an address.
         rail("Web")
         table = wait_for(m, "return location.pathname === '/f/group/Web' && !!document.querySelector('[aria-label=\"view as\"]')", 8)
@@ -1305,6 +1306,43 @@ def back_and_forward(m, who: str) -> None:
     click_in_window(m, "#formicaria-forward")
     fwd = wait_for(m, "return (location.pathname === '/f/group/Music' && window.__stayed === 2) || null", 8)
     check(who, "→ goes forward to the place left", bool(fwd), str(content(m, "return location.pathname + ' ' + window.__stayed")))
+
+
+def journal_pressed_low(m, who: str) -> None:
+    """**Anywhere in the journal's box starts writing** (the owner, 2026-11-28: *"when I am on top of
+    the journal field in home and click to start writing it does not work everywhere, I am forced to
+    go high up on the note"*). On Home, a real mouse click near the bottom of the journal's box, below
+    its lines: the caret is in the entry, at its end, and typing lands there."""
+    goto(m, f"{SERVER}/f/home", 5)
+    wait_for(m, "return !!document.querySelector('.journal-card .writing .cm-content') || null", 10)
+    content(m, "document.activeElement?.blur?.(); document.querySelector('.journal-card')?.scrollIntoView({ block: 'center' }); return true;")
+    time.sleep(0.5)
+    box = content(m, """const w = document.querySelector('.journal-card .writing'); const ls = w ? w.querySelectorAll('.cm-line') : [];
+        const c = ls[ls.length - 1]; if (!w || !c) return null; const r = w.getBoundingClientRect(); const t = c.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.bottom - 8, lines: t.bottom, height: r.height };""")
+    if not box:
+        check(who, "Home shows the journal's box", False)
+        return
+    # The press is where only the box is, not a line (a box a few lines tall would put it on one).
+    m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse",
+          "parameters": {"pointerType": "mouse"}, "actions": [
+              {"type": "pointerMove", "duration": 0, "origin": "viewport", "x": int(box["x"]), "y": int(box["y"])},
+              {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]})
+    m.cmd("WebDriver:ReleaseActions", {})
+    time.sleep(0.5)
+    inside = content(m, """const c = document.querySelector('.journal-card .writing .cm-content');
+        return !!c && (c.contains(document.activeElement) || document.activeElement === c);""")
+    # Typed, as a person would next: it lands at the end of the entry. Then taken back.
+    keys = [a for ch in "zq" for a in ({"type": "keyDown", "value": ch}, {"type": "keyUp", "value": ch})]
+    m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": keys}]})
+    m.cmd("WebDriver:ReleaseActions", {})
+    time.sleep(0.5)
+    text = content(m, "return document.querySelector('.journal-card .writing .cm-content')?.textContent ?? ''") or ""
+    back = [a for _ in range(2) for a in ({"type": "keyDown", "value": "\ue003"}, {"type": "keyUp", "value": "\ue003"})]
+    m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": back}]})
+    m.cmd("WebDriver:ReleaseActions", {})
+    check(who, "a click low in the journal's box, below its lines, starts writing at the end of the entry",
+          box["y"] > box["lines"] and inside is True and text.endswith("zq"), f"{box}; focused {inside}; text ends {text[-40:]!r}")
 
 
 def home_arranged(m, who: str) -> None:
@@ -1566,6 +1604,49 @@ def after_an_update(ff: Path) -> None:
     Settings in the tab row and working, and nothing left waiting for another restart."""
     who = "after an update, at the first start"
     bc.stop(ff)
+    # **An older add-on in the browser first** (2026-11-28: a person's browser ran mid-November's add-on
+    # through every update, because each build said 1.5.0 and Firefox ignores a new file of the same
+    # version): the profile runs a 1.5.0 build, as theirs did, before formicaria updates it.
+    import zipfile
+    now_xpi = ROOT / "ui" / "dist" / "addon" / "formicaria.xpi"
+    want = json.loads(zipfile.ZipFile(now_xpi).read("manifest.json"))["version"]
+    older = ff.parent / "formicaria-older.xpi"
+    with zipfile.ZipFile(now_xpi) as zin, zipfile.ZipFile(older, "w") as zout:
+        for i in zin.infolist():
+            b = zin.read(i.filename)
+            if i.filename == "manifest.json":
+                mf = json.loads(b)
+                mf["version"] = "1.5.0"
+                b = json.dumps(mf).encode()
+            zout.writestr(i.filename, b)
+        # Its mark: a file only the older one has, so what runs after the update is told apart by what
+        # it is, not by the number it says.
+        zout.writestr("older.txt", "the add-on from before the update")
+    # A browser that has only ever had the older one: Firefox will not step an add-on down (this
+    # build's, installed by the personas before, is higher), so the test profile's add-on records go.
+    prof = ff.parent / "profile"
+    shutil.rmtree(prof / "extensions", ignore_errors=True)
+    for f in ("extensions.json", "addonStartup.json.lz4"):
+        (prof / f).unlink(missing_ok=True)
+    pol_file = next(ff.rglob("distribution/policies.json"))
+    pol = json.loads(pol_file.read_text())
+    pol["policies"]["ExtensionSettings"][ADDON]["install_url"] = older.as_uri()
+    pol_file.write_text(json.dumps(pol))
+    run = subprocess.Popen([str(ff / "firefox"), "--headless", "--no-remote", "--profile", str(ff.parent / "profile"),
+                            "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(14)
+    run.terminate()
+    try:
+        run.wait(30)
+    except subprocess.TimeoutExpired:
+        run.kill()
+    bc.stop(ff)
+    try:
+        had = [a for a in json.loads((ff.parent / "profile" / "extensions.json").read_text())["addons"]
+               if a["id"] == ADDON][0]["version"]
+    except (OSError, ValueError, IndexError, KeyError):
+        had = None
+    check(who, "before the update the browser runs an older add-on (1.5.0)", had == "1.5.0", f"it runs {had}")
     tag = previous_release()
     old = subprocess.run(["git", "show", f"{tag}:browser/kit/formicaria.cfg"], cwd=ROOT,
                          capture_output=True, text=True).stdout if tag else ""
@@ -1598,6 +1679,46 @@ def after_an_update(ff: Path) -> None:
         shown = chrome(m, "return window.gBrowser.selectedBrowser.currentURI.spec")
         check(who, "and it opens Settings", pressed == "pressed" and shown.startswith(f"{SERVER}/f/settings"),
               f"{pressed}; shown {shown}")
+    # **The ant too, and what its panel offers** (the owner on 0.63.7, 2026-11-28: *"no ant on the
+    # left"*, and the private window could not be found): in the tab row, drawn, and its panel with
+    # this release's rows.
+    ant = "no ant"
+    for _ in range(40):
+        ant = chrome(m, """const CUI = window.CustomizableUI;
+          const id = 'browser_formicaria-org_github_io-browser-action';
+          const b = document.getElementById(id); const r = b?.getBoundingClientRect();
+          return JSON.stringify({ area: CUI.getPlacementOfWidget(id)?.area ?? null, w: r ? Math.round(r.width) : 0 });""")
+        if '"area":"TabsToolbar"' in ant and '"w":0' not in ant:
+            break
+        time.sleep(0.5)
+    m.cmd("Marionette:SetContext", {"value": "chrome"})
+    runs = m.cmd("WebDriver:ExecuteAsyncScript", {"args": [ADDON], "scriptTimeout": 15000, "script": """
+        const [id, done] = arguments;
+        const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+        AddonManager.getAddonByID(id).then((a) => done(a ? a.version : null), () => done(null));"""})
+    runs = runs.get("value") if isinstance(runs, dict) else runs
+    m.cmd("Marionette:SetContext", {"value": "content"})
+    host_now = chrome(m, f"return WebExtensionPolicy.getByID('{ADDON}')?.mozExtensionHostname")
+    m.cmd("Marionette:SetContext", {"value": "chrome"})
+    still_old = m.cmd("WebDriver:ExecuteAsyncScript", {"args": [f"moz-extension://{host_now}/older.txt"], "scriptTimeout": 10000,
+        "script": """const [u, done] = arguments; fetch(u).then((r) => done(r.ok), () => done(false));"""})
+    still_old = still_old.get("value") if isinstance(still_old, dict) else still_old
+    m.cmd("Marionette:SetContext", {"value": "content"})
+    check(who, f"after the update the browser runs this build's add-on ({want}), not the older one",
+          runs == want and still_old is False, f"it runs {runs}; the older one's mark {'is' if still_old else 'is not'} there")
+    check(who, "the ant is in the tab row at the first start after the update", '"area":"TabsToolbar"' in ant and '"w":0' not in ant, ant)
+    host = chrome(m, f"return WebExtensionPolicy.getByID('{ADDON}')?.mozExtensionHostname")
+    rows = ""
+    if host:
+        chrome(m, """const sp = Services.scriptSecurityManager.getSystemPrincipal();
+            gBrowser.selectedTab = gBrowser.addTab(arguments_0, { triggeringPrincipal: sp });""".replace(
+            "arguments_0", json.dumps(f"moz-extension://{host}/launcher.html")))
+        time.sleep(2)
+        hs = m.cmd("WebDriver:GetWindowHandles")
+        hs = hs if isinstance(hs, list) else hs.get("value", hs)
+        m.cmd("WebDriver:SwitchToWindow", {"handle": hs[-1]})
+        rows = content(m, "return document.body.innerText") or ""
+    check(who, "the ant's panel offers New private window after the update", "New private window" in rows, rows[:200])
     time.sleep(5)  # the background preparation, had it anything to do, has started by now
     st = bc.post("/api/browser_status")
     check(who, "nothing is left waiting for another restart", not st.get("update_ready"), json.dumps(st)[:300])

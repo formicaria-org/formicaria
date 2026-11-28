@@ -4,6 +4,7 @@
   // the day (`2026-11-23`) and tagged `journal`, the form imported journals already take. It is made
   // on the **first keystroke**, so no empty day is ever written (Logseq writes one file a day). Saved
   // as you type, a little after you stop.
+  import type { EditorHandle } from '../lib/editor/handle';
   import { onMount, untrack } from 'svelte';
   import * as ipc from '../lib/ipc';
   import { formatMoment } from '../lib/appTime';
@@ -22,7 +23,7 @@
   let failed = $state('');
   let dirty = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let editor = $state<{ focus: (o?: { preventScroll?: boolean }) => void } | undefined>(undefined);
+  let editor = $state<Pick<EditorHandle, 'focus' | 'select' | 'text'> | undefined>(undefined);
 
   /** The day, worded: `Monday, 23 November 2026`. Noon, so no zone moves it to another day. */
   const worded = $derived(
@@ -91,6 +92,25 @@
     editor?.focus();
   }
 
+  /** **Anywhere in the box starts writing** (the owner, 2026-11-28: *"when I am on top of the journal
+   *  field in home and click to start writing it does not work everywhere, I am forced to go high up
+   *  on the note, both on pc and phone"*). The box fills its card; the lines only the top of it. A
+   *  press on the box outside the lines puts the caret at the end, ready to type; a press on the
+   *  lines is the editor's own (a place in the text, a link, a selection). */
+  function writeAtEnd(e: MouseEvent) {
+    if (!editor || e.button !== 0) return;
+    // On the lines it is the editor's; below the last one (the editor's area fills the box, and on a
+    // phone it put the caret at the tap's column of the last line), it is the end.
+    const content = (e.target as Element | null)?.closest?.('.cm-content');
+    if (content) {
+      const lines = content.querySelectorAll('.cm-line');
+      const last = lines[lines.length - 1]?.getBoundingClientRect();
+      if (!last || e.clientY <= last.bottom) return;
+    }
+    editor.select(editor.text().length);
+    editor.focus();
+  }
+
   $effect(() => {
     void day;
     untrack(() => {
@@ -122,7 +142,9 @@
     {/if}
   </header>
   {#if loaded}
-    <div class="writing">
+    <!-- The editor inside is the keyboard's way in; this only widens where a press reaches it. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="writing" onclick={writeAtEnd}>
       <LiveEditor
         bind:this={editor}
         bind:value={draft}
@@ -166,6 +188,13 @@
     flex: 1;
     margin-top: var(--space-2);
     cursor: text;
+    /* The editor fills the box, however tall the card is made. */
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .writing :global(.editor) {
+    flex: 1 1 auto;
   }
   /* A day's entry is a few lines, not a page: the editor's note-sized height (22rem) and its room
      below the last line on touch (for a whole note's caret) are left to the note's own panel. */

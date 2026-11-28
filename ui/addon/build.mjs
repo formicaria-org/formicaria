@@ -59,9 +59,24 @@ for (const name of ['consent', 'procedural', 'fingerprint']) {
     },
   });
 }
-for (const f of ['manifest.json', 'choose.html', 'launcher.html', 'shot.html', 'icon.svg', 'icon-page.svg', 'icon-page-in.svg']) {
+for (const f of ['choose.html', 'launcher.html', 'shot.html', 'icon.svg', 'icon-page.svg', 'icon-page-in.svg']) {
   writeFileSync(join(stage, f), readFileSync(join(here, f)));
 }
+
+// **The add-on's version rises with every release** (2026-11-28). Firefox installs a policy's add-on
+// from a new file only when its version is higher: a new file with the same version is ignored (tried
+// on ESR 153), so every build said 1.5.0 and a person's browser kept running the add-on of mid-November
+// through every update. The app's version `a.b.c` is the add-on's `(a+1).b.c` (0.63.8 → 1.63.8), above
+// the 1.5.0 every earlier build carried.
+const manifest = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8'));
+const app = JSON.parse(
+  readFileSync(join(here, '..', '..', 'mobile', 'src-tauri', 'tauri.conf.json'), 'utf8'),
+).version;
+const parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(app));
+if (!parts) throw new Error(`the app's version (${app}) is not a.b.c: the add-on's cannot follow it`);
+manifest.version = `${Number(parts[1]) + 1}.${parts[2]}.${parts[3]}`;
+writeFileSync(join(stage, 'manifest.json'), JSON.stringify(manifest, null, 2));
+console.log(`addon: version ${manifest.version} (the app's ${app})`);
 
 // --- a stored (uncompressed) zip, enough for an .xpi -----------------------------------------
 const table = new Uint32Array(256).map((_, n) => {

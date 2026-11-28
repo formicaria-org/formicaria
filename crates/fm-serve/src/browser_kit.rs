@@ -39,6 +39,7 @@ const KIT: &[(&str, &[u8])] = &[
     kit_file!("formicaria.cfg", "formicaria.cfg"),
     kit_file!("formicaria/chrome.manifest", "chrome.manifest"),
     kit_file!("formicaria/formicaria.css", "formicaria.css"),
+    kit_file!("formicaria/icons/fire.svg", "icons/fire.svg"),
     kit_file!("formicaria/branding/brand.properties", "branding/brand.properties"),
     kit_file!("formicaria/branding/icon16.png", "branding/icon16.png"),
     kit_file!("formicaria/branding/icon32.png", "branding/icon32.png"),

@@ -46,7 +46,8 @@ Home is where formicaria opens. It shows how things stand, and you choose what i
 - **At a glance**, along the top: a few figures, such as notes written this week (with an arrow when
   it is more or less than the week before), tasks open in a board, what is due today.
 - **Kept an eye on**: a row of links to notes, sections and views you pinned.
-- **Today's journal entry**, ready to write in (below).
+- **Today's journal entry**, ready to write in (below). Click or tap anywhere in its box to write:
+  below the last line, the caret goes to the end of the entry.
 - **Cards**, each showing one thing at the size you choose:
 
 | Card | Summary | Full |

@@ -448,6 +448,81 @@ def open_sites_with_cookies(m: "Marionette") -> None:
 COOKIE_HOSTS_JS = "return [...new Set(Services.cookies.cookies.map((c) => c.rawHost))];"
 
 
+THEMES_JS = """
+const done = arguments[arguments.length - 1];
+(async () => {
+  const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
+  const lum = (r, g, b) => { const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+                             return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+  const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  // The greatest contrast inside an element's box against its corner (the background behind it).
+  const measure = async (win, el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return 0;
+    const bmp = await win.browsingContext.currentWindowGlobal.drawSnapshot(
+      new win.DOMRect(r.x, r.y, r.width, r.height), 1, 'rgb(255,0,255)');
+    const c = win.document.createElementNS('http://www.w3.org/1999/xhtml', 'canvas');
+    c.width = bmp.width; c.height = bmp.height;
+    const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height).data;
+    const L = (i) => lum(d[i], d[i + 1], d[i + 2]);
+    const bg = L(0);
+    let best = 1;
+    for (let i = 0; i < d.length; i += 4) best = Math.max(best, ratio(L(i), bg));
+    return Math.round(best * 100) / 100;
+  };
+  const icon = (win, id) => win.document.getElementById(id)?.querySelector('.toolbarbutton-icon');
+  const out = {};
+  for (const [name, id] of [['system', 'default-theme@mozilla.org'], ['light', 'firefox-compact-light@mozilla.org'],
+                            ['dark', 'firefox-compact-dark@mozilla.org'], ['alpenglow', 'firefox-alpenglow@mozilla.org']]) {
+    const a = await AddonManager.getAddonByID(id);
+    if (!a) { out[name] = null; continue; }
+    await a.enable();
+    await new Promise((r) => setTimeout(r, 1500));
+    const o = { fire: await measure(window, icon(window, 'formicaria-fire')),
+                settings: await measure(window, icon(window, 'formicaria-settings')),
+                ant: await measure(window, icon(window, 'browser_formicaria-org_github_io-browser-action')) };
+    // 🔥's question: its words against the panel.
+    window.document.getElementById('formicaria-fire')?.click();
+    await new Promise((r) => setTimeout(r, 800));
+    const said = window.document.getElementById('formicaria-fire-said');
+    o.panel = said ? await measure(window, said) : null;
+    window.document.getElementById('formicaria-fire-panel')?.hidePopup();
+    out[name] = o;
+  }
+  // A private window (its own dark look), in the system theme.
+  await (await AddonManager.getAddonByID('default-theme@mozilla.org'))?.enable();
+  const pw = window.OpenBrowserWindow({ private: true });
+  await new Promise((r) => pw.addEventListener('load', r, { once: true }));
+  await new Promise((r) => setTimeout(r, 2500));
+  out.private = { fire: await measure(pw, icon(pw, 'formicaria-fire')), settings: await measure(pw, icon(pw, 'formicaria-settings')),
+                  ant: await measure(pw, icon(pw, 'browser_formicaria-org_github_io-browser-action')) };
+  pw.close();
+  done(out);
+})().catch((e) => done({ error: String(e) }));
+"""
+
+
+def fire_in_themes(m: "Marionette") -> dict:
+    """**🔥 seen in every popular theme** (the owner, 2026-11-28: *"make sure the fire button renders well
+    also with dark theme, as a general rule, when adding something check it if it is well visible with
+    popular default themes"*). In Firefox's System, Light, Dark and Alpenglow themes, and in a private
+    window: the tab row's 🔥, drawn, against what is behind it, at least 3:1 (WCAG's for an icon) and
+    near Firefox's own ⚙ beside it; and the words of its question against its panel, at least 4.5:1."""
+    got = chrome_js(m, THEMES_JS, wait_ms=60000) or {}
+    print(f"browser-check: 🔥 in the themes (contrast against what is behind): {got}")
+    ok_icon = lambda o: bool(o) and (o.get("fire") or 0) >= 3 and (o.get("fire") or 0) >= 0.8 * (o.get("settings") or 0)
+    ok_ant = lambda o: bool(o) and (o.get("ant") or 0) >= 3
+    themes = [k for k in ("system", "light", "dark", "alpenglow") if got.get(k) is not None]
+    return {
+        "theme_fire_icon": bool(themes) and "dark" in themes and all(ok_icon(got[k]) for k in themes),
+        "theme_fire_panel": bool(themes) and all((got[k].get("panel") or 0) >= 4.5 for k in themes),
+        "theme_fire_private": ok_icon(got.get("private")),
+        "theme_ant": bool(themes) and all(ok_ant(got[k]) for k in themes) and ok_ant(got.get("private")),
+    }
+
+
 def fire_button(m: "Marionette") -> dict:
     """**🔥, a private window, and the sites kept signed in** (the owner, 2026-11-28: *"plan and do all
     the modifications"* after DuckDuckGo's fire button). The ant's *New private window* opens one, with
@@ -760,13 +835,18 @@ def settings_page(ff: Path, work: Path) -> dict:
             seen.update(tabs(m))
         except Exception as e:  # noqa: BLE001 - reported as failed checks
             print(f"browser-check: tabs: {e}")
+        try:
+            seen.update(fire_in_themes(m))
+        except Exception as e:  # noqa: BLE001 - reported as failed checks
+            print(f"browser-check: 🔥 in the themes: {e}")
         # Last: it closes the web's tabs and forgets their data.
         try:
             seen.update(fire_button(m))
         except Exception as e:  # noqa: BLE001 - reported as failed checks
             print(f"browser-check: 🔥: {e}")
         for k in ("bring_text", "bring_image", "bring_table", "bring_chip", "snip", "page_in_notes", "star_note", "star_panel_says", "star_again_no_copy", "star_remove_both", "private_addon_allowed", "private_window", "fire_asks",
-                  "fire_closes_web_tabs", "fire_keeps_the_kept", "fire_counted_once", "links_are_tabs", "popup_is_its_page", "download_question_alone",
+                  "fire_closes_web_tabs", "fire_keeps_the_kept", "fire_counted_once", "theme_fire_icon", "theme_fire_panel",
+                  "theme_fire_private", "theme_ant", "links_are_tabs", "popup_is_its_page", "download_question_alone",
                   "feature_tab", "note_tab", "split_formicaria_tabs", "quick_switch", "plus_suggests", "one_row", "whole_app_to_notes",
                   "old_tabs_carried", "bare_toolbar"):
             seen.setdefault(k, False)
@@ -942,7 +1022,7 @@ def main() -> None:
             finally:
                 testpage.terminate()
             print(f"browser-check: the walk read {json.dumps(page)}")
-            mine = ("star_", "fire_", "private_", "closing_")
+            mine = ("star_", "fire_", "private_", "closing_", "theme_")
             sys.exit(0 if all(v is True for k, v in page.items() if k.startswith(mine)) else 1)
         kit, base = [], []
         for i in range(RUNS):
@@ -1018,6 +1098,10 @@ def main() -> None:
             "🔥 closes every web tab and the private window, keeping formicaria's tabs": page.get("fire_closes_web_tabs") is True,
             "🔥 forgets a site's sign-in, except a site kept signed in": page.get("fire_keeps_the_kept") is True,
             "🔥 is counted once": page.get("fire_counted_once") is True,
+            "🔥 in the tab row is clearly visible in Firefox's System, Light, Dark and Alpenglow themes": page.get("theme_fire_icon") is True,
+            "🔥's question reads clearly in every one of them": page.get("theme_fire_panel") is True,
+            "🔥 is clearly visible in a private window": page.get("theme_fire_private") is True,
+            "the ant is clearly visible in every one of them and in a private window": page.get("theme_ant") is True,
             "forget when closing: the session keeps no site's cookies": closing.get("closing_session_level") is True,
             "forget when closing: opened again, no web tab comes back": closing.get("closing_closes_web_tabs") is True,
             "forget when closing: a site's sign-in is forgotten, except a site kept signed in": closing.get("closing_keeps_the_kept") is True,

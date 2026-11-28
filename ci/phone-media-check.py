@@ -32,6 +32,7 @@ import http.server
 import json
 import os
 import shutil
+import signal
 import socket
 import socketserver
 import struct
@@ -1208,6 +1209,38 @@ def fire_on_the_phone(cdp) -> None:
     time.sleep(2)
 
 
+def journal_tapped_low(cdp) -> None:
+    """**Anywhere in the journal's box starts writing** (the owner, 2026-11-28: a press low in the box did
+    nothing on the phone either). A real tap near the bottom of the box, below its lines: the keyboard
+    comes up and what is typed lands at the end of the entry."""
+    if not cdp.evaluate(HOME_JS):
+        check("Home opens on the phone, for the journal", False)
+        return
+    time.sleep(2)
+    box = cdp.evaluate("""(() => { const w = document.querySelector('.journal-card .writing');
+        const ls = w ? w.querySelectorAll('.cm-line') : []; const c = ls[ls.length - 1]; if (!w || !c) return null;
+        w.scrollIntoView({ block: 'center' }); const r = w.getBoundingClientRect(); const t = c.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.bottom - 10, lines: t.bottom, dpr: devicePixelRatio }; })()""")
+    check("the journal's box is on the phone's Home", bool(box))
+    if not box:
+        return
+    adb("shell", "input", "tap", str(int(box["x"] * box["dpr"])), str(int(box["y"] * box["dpr"])), check_rc=False)
+    time.sleep(2)
+    adb("shell", "input", "text", "zq", check_rc=False)
+    time.sleep(1.5)
+    got = cdp.evaluate("""(() => { const c = document.querySelector('.journal-card .writing .cm-content');
+        return { focused: !!c && (c.contains(document.activeElement) || document.activeElement === c),
+                 kb: parseFloat(document.documentElement.style.getPropertyValue('--kb')) || 0,
+                 ends: c ? c.textContent.slice(-30) : '' }; })()""") or {}
+    check("a tap low in the journal's box, below its lines, brings the keyboard and writes at the end",
+          box["y"] > box["lines"] and got.get("focused") is True and got.get("kb", 0) > 0
+          and str(got.get("ends", "")).endswith("zq"), f"{box}; {got}")
+    for _ in range(2):
+        adb("shell", "input", "keyevent", "67", check_rc=False)
+    cdp.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+    time.sleep(1.5)
+
+
 def new_tab_on_the_phone(cdp) -> None:
     """The ＋ sheet on the phone (2026-11-25; the owner: its last row of features lay under Android's
     back and home buttons). Tapped for real, so the field it focuses brings the keyboard up; then
@@ -1261,6 +1294,16 @@ def main() -> None:
     apk = APK if BUILD == "debug" else signed(APK)
     emu = boot()
     EMU_PROC.append(emu)
+    # **A hung emulator fails the check, never holds it** (2026-11-28: its graphics stopped allocating,
+    # and the check waited two hours without a word). Past this, the run stops as a failure and the
+    # emulator is shut as always.
+    limit = int(os.environ.get("FM_PHONE_LIMIT_S", "4500"))
+
+    def overdue(signum, frame):  # noqa: ARG001
+        raise TimeoutError(f"the phone check ran past {limit // 60} minutes (the emulator hung?)")
+
+    signal.signal(signal.SIGALRM, overdue)
+    signal.alarm(limit)
     try:
         if BUILD != "debug":
             adb("root", check_rc=False)
@@ -1322,6 +1365,7 @@ def main() -> None:
             home_on_the_phone(cdp)
             home_rearranged_on_the_phone(cdp)
             jot_box_on_the_phone(cdp)
+            journal_tapped_low(cdp)
         if not only or "plus" in only:
             new_tab_on_the_phone(cdp)
         if not only or "fire" in only:
@@ -1614,6 +1658,7 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001 - said as a failure
         check("the check ran to the end", False, f"{repr(e)[:400]}; logcat: {phone_log()}")
     finally:
+        signal.alarm(0)
         if "recorder" in locals():
             recorder.terminate()
         subprocess.run([ADB, "-s", SERIAL, "emu", "kill"], capture_output=True, timeout=60)

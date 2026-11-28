@@ -385,8 +385,9 @@ pub fn xpi_name(xpi: &[u8]) -> String {
 /// launch so the address and the choices are current.
 fn prepare(d: &Path, xpi: &[u8], server: &str) -> Result<(), String> {
     let key = ensure_key(d)?;
-    // **A file name per add-on build** (0.33.1): Firefox installs a policy's add-on again when its
-    // address changes, so each build gets its own, and the older files are removed.
+    // **A file name per add-on build** (0.33.1), and older files removed. Not enough alone: Firefox
+    // ignores a new file of the same version, so the add-on's version rises with every release
+    // (`ui/addon/build.mjs`, 2026-11-28).
     let xpi_path = d.join(if xpi.is_empty() { "formicaria.xpi".into() } else { xpi_name(xpi) });
     if !xpi.is_empty() {
         if !xpi_path.is_file() {
