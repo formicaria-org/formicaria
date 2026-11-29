@@ -132,7 +132,15 @@ pub fn ingest_bytes(vault: &Path, filename: &str, bytes: &[u8]) -> Result<Ingest
 /// special-cased; other signature-less formats stay `None` (link/plain text).
 fn sniff_svg(bytes: &[u8]) -> Option<&'static str> {
     let head = &bytes[..bytes.len().min(1024)];
-    String::from_utf8_lossy(head).to_ascii_lowercase().contains("<svg").then_some("image/svg+xml")
+    let text = String::from_utf8_lossy(head).to_ascii_lowercase();
+    // **An HTML page is not an SVG because it draws one** (2026-11-29): a saved page with an inline
+    // `<svg>` near its top (a logo, an icon) was served as `image/svg+xml`, and so downloaded
+    // instead of opening as its copy. A document that says it is HTML is HTML.
+    let start = text.trim_start_matches(['\u{feff}', ' ', '\t', '\r', '\n']);
+    if start.starts_with("<!doctype html") || start.starts_with("<html") {
+        return None;
+    }
+    text.contains("<svg").then_some("image/svg+xml")
 }
 
 /// The first `n` bytes of a file, or fewer if it is shorter.

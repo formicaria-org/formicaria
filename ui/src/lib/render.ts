@@ -8,6 +8,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { TEXT_TOKENS, CALLOUT_TYPES } from './render-vocab';
 import { manualBase } from './manual.svelte';
+import { markHighlight } from './markHighlight';
 
 // Decorative Markdown extensions, registered once at module load. **They run inside
 // `marked.parse` (below), upstream of the single `sanitize()` call — never as a post-`innerHTML`
@@ -19,21 +20,8 @@ import { manualBase } from './manual.svelte';
 // vocabulary, and an unknown value degrades to literal, readable Markdown (MASTERPLAN:326).
 marked.use({
   extensions: [
-    // `==highlight==` → `<mark>`. Near-standard (Obsidian/CommonMark); degrades to literal `==`.
-    {
-      name: 'highlight',
-      level: 'inline',
-      start(src: string) {
-        return src.indexOf('==');
-      },
-      tokenizer(src: string) {
-        const m = /^==(?=\S)([\s\S]*?\S)==(?!=)/.exec(src);
-        if (m) return { type: 'highlight', raw: m[0], tokens: this.lexer.inlineTokens(m[1]) };
-      },
-      renderer(token) {
-        return `<mark>${this.parser.parseInline(token.tokens ?? [])}</mark>`;
-      },
-    },
+    // `==highlight==` → `<mark>` (`markHighlight.ts`, shared with `highlight.ts` and the add-on).
+    markHighlight,
     // `[text]{.token}` → `<span class="tk-token">`, a semantic colour (Pandoc/djot bracketed-span
     // attributes). A plain viewer shows `[text]{.token}` with the words intact; `.token` is a
     // named intent, never a colour/hex, so it stays truthful across themes. Unknown → literal.

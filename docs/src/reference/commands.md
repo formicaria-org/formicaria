@@ -12,7 +12,7 @@ Every one of them is reached through **`fm_app::dispatch`**, the single command 
 `dispatch`, and frames the answer. Adding a frontend means writing a new shell, not a
 second copy of the table below.
 
-**All 169 of them are below**, grouped by what they are for. If you add an arm to
+**All 172 of them are below**, grouped by what they are for. If you add an arm to
 `dispatch_inner`, add its row here — `ci/checks.sh` counts the two and fails when they disagree,
 because a reference that is *nearly* complete is one a reader stops trusting. (That sentence was
 itself untrue until 2026-09-05: the check tested membership only, never counted, and this line
@@ -33,6 +33,9 @@ dispatch no longer has fails too.)
 | `backlinks`      | `id`                         | `ObjectMeta[]`         | every note whose body carries a `note:` link to this one |
 | `highlights`     | `near`, `limit`              | `Highlight[]`          | every `==highlight==` in the notes, those in `near` first; for the editor's `((` |
 | `reviews`        | `today`                      | `ObjectMeta[]`         | notes whose `review` day is `today` or earlier, longest-waiting first (at most 50) |
+| `highlight_pdf`  | `reference`, `text`          | `{note, title, page, line, made}` | a PDF's words as a line with their page in the PDF's note (made if none points at the PDF); from formicaria's browser |
+| `highlight_page` | `url`, `text`, `before`      | `{note, title}`        | a web page's words marked in the note keeping that page; `note: null` when none holds them |
+| `highlight_undo` | `note`, `text`, `line`       | `{ok}`                 | a browser highlight taken back: the last highlight reading `text` unmarked, or the line `line` removed |
 | `templates`      | —                            | `ObjectMeta[]`         | the notes tagged as templates, for the new-note picker |
 | `stale`          | `since`                      | `ObjectMeta[]`         | notes untouched in git since `since` (a `--since` value, default `90 days ago`), oldest first. **Derived from git, stored nowhere**; a vault with no history is skipped, not reported as wholly stale |
 | `activity`       | `since`                      | `EditEvent[]`          | who last edited what, straight from git log. `since` defaults to `1 year ago` |

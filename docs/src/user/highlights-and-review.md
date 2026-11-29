@@ -4,7 +4,8 @@ Reading, writing from what you read, and coming back to it later take four gestu
 
 | When | Do this | What happens |
 |---|---|---|
-| Reading | select words → **Highlight** | the words are marked in the note you are reading |
+| Reading a note | select words → **Highlight** | the words are marked in the note |
+| Reading a PDF or a web page | select words → right-click **Highlight in formicaria** | a PDF: a line with the page in the PDF's note; a page: the words marked in its kept copy |
 | Writing | type **`((`** | your highlights are listed; Enter puts one in as a quote with a link back |
 | Writing | press a quote's **source line** | the note it came from opens at those words |
 | Studying | **⋯ → Recall**, then **Again · Good · Easy** | your highlights are covered; tap to see; the note comes back on Home when it is due |
@@ -28,6 +29,35 @@ that says *Highlighted* has **Undo**, and Ctrl+Z or the ↶ menu also take it ba
 When formicaria cannot tell for sure where the words are in the note's text, it says so and
 marks nothing. This can happen inside code, or when the same words appear in an embedded note. It
 never puts a highlight in the wrong place. Edit the note and type `==` around the words instead.
+
+## Highlight a PDF
+
+Open a PDF from your notes; it opens in formicaria's browser, in Firefox's PDF viewer. Select some
+words, right-click, and choose **Highlight in formicaria**. A line is added to the PDF's note:
+
+```markdown
+- ==the words you selected== — [p. 4](asset:sha256-…#page=4&search=the%20words…)
+```
+
+- **The PDF's note** is the note that already points at the PDF (a paper note first). If there is
+  none, one is made: *Highlights:* followed by the file's name, tagged `paper`, with a link to the PDF.
+- **The page** is found from the PDF's own text, which formicaria read when the PDF was added. A
+  scanned PDF has no text, so its highlights are kept without a page, and formicaria says so.
+- formicaria says *Highlighted, p. 4, in “…”*. To undo it, remove the line from the note.
+
+The PDF itself is not changed, and the highlight is not drawn inside it: it lives in the note. A
+quote's link (see below) opens the PDF on its page with the words found.
+
+## Highlight a web page
+
+On a web page in formicaria's browser, select some words and either press formicaria's icon beside
+the selection, then **Highlight**, or right-click and choose **Highlight in formicaria**.
+
+- **The first time**, the page is kept (as *Save page* does) and the words are marked in its copy:
+  *Page kept, and highlighted*.
+- **After that**, the words are marked in the same kept note: one note per page, never a new copy
+  for each highlight.
+- The bubble that says so has **Undo**.
 
 ## Quote a highlight while writing: `((`
 
@@ -85,8 +115,7 @@ task is overdue.
 
 ## Not yet
 
-- Highlighting a page in formicaria's browser, and a PDF in its viewer, come in a later version.
-  Until then, save the page (☆ or *Save page in formicaria*) and highlight it in its note. For a
-  PDF, write the passage into the paper's note as a list line, for example
-  `- ==the words== — [p. 4](asset:sha256-…#page=4)`. `((`, Recall and review pick it up.
+- On the phone, a PDF opens in the phone's PDF app and a web page in formicaria's page, where
+  Highlight is not offered yet. `((`, Recall and review of everything highlighted on the computer
+  work on the phone.
 - Highlights have one colour.

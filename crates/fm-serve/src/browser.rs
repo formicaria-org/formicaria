@@ -77,6 +77,12 @@ pub const EXTENSION_ROUTES: &[&str] = &[
     // **The usage diary** (2026-11-20): the add-on's gestures counted by name (bring, snip, save
     // media), held by `diary::from_pages` to a few fields; never a page's address.
     "/api/diary_note",
+    // **Highlight** (`decisions.md` 2026-11-29): a PDF's words as a line in the PDF's note; a page's
+    // words marked in the note keeping that page (only words already in it); and undoing either.
+    // Narrow on purpose: the add-on reads no note's text and writes none whole.
+    "/api/highlight_pdf",
+    "/api/highlight_page",
+    "/api/highlight_undo",
 ];
 
 /// The origin of formicaria's own add-on in this browser (`moz-extension://<uuid>`), learnt the first

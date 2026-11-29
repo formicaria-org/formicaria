@@ -14,8 +14,11 @@
 // - `unwrap` takes the Nth highlight's marks away; `spans` lists the highlights, for `((` and the
 //   server's twin (`highlight_spans` in `fm-app`, kept in step by `highlight.fixtures.json`).
 
-import { marked } from 'marked';
-import './render'; // registers the `==` extension on `marked`
+import { Marked } from 'marked';
+import { markHighlight } from './markHighlight';
+
+/** A renderer of its own, knowing only `==`: enough to check that a highlight reads as it should. */
+const marked = new Marked({ extensions: [markHighlight] });
 
 export type Range = { from: number; to: number };
 export type Span = { text: string; from: number; to: number; place?: string };

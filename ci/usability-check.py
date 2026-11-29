@@ -23,6 +23,7 @@ Prints each check and its result; exits 1 if any failed. Run: `pixi run usabilit
 import base64
 import importlib.util
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -2017,6 +2018,254 @@ def saved_page_reader(work: Path) -> None:
     check(who, "the bytes are the page's", body == html, f"{len(body)} bytes")
 
 
+def two_page_pdf(pages: list[str]) -> bytes:
+    """A small PDF with one line of text on each page, made here so the check needs no file."""
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>", None, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for text in pages:
+        stream = f"BT /F1 14 Tf 72 720 Td ({text}) Tj ET".encode()
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream.decode()}\nendstream")
+        content_no = len(objs)
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {content_no} 0 R "
+                    "/Resources << /Font << /F1 3 0 R >> >> >>")
+        kids.append(f"{len(objs)} 0 R")
+    objs[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for i, o in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{o}\nendobj\n".encode()
+    xref = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode()
+    out += "".join(f"{o:010d} 00000 n \n" for o in offsets).encode()
+    out += f"trailer\n<< /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    return out
+
+
+def tell_addon(m, host: str, message: dict, wait_ms: int = 60000):
+    """Send the add-on one message from its own page (as its bubble's buttons do); its answer."""
+    new_tab(m, f"moz-extension://{host}/launcher.html", 2)
+    m.cmd("WebDriver:SetTimeouts", {"script": wait_ms})
+    r = m.cmd("WebDriver:ExecuteAsyncScript", {"args": [json.dumps(message)], "scriptTimeout": wait_ms, "script": """
+        const [msg, done] = arguments;
+        const b = window.browser || (window.wrappedJSObject || {}).browser;
+        b.runtime.sendMessage(JSON.parse(msg)).then((r) => done(JSON.stringify(r ?? null)), (e) => done(JSON.stringify({ ok: false, error: String(e) })));"""})
+    v = r.get("value") if isinstance(r, dict) else r
+    try:
+        return json.loads(v) or {}
+    except (ValueError, TypeError):
+        return {"ok": False, "error": str(v)}
+
+
+def highlight_in_tab(m, host: str, page_part: str, text: str, wait_ms: int = 180000, before: str = ""):
+    """Ask the add-on to highlight `text` in the tab showing `page_part`, as its menu's *Highlight in
+    formicaria* does (a right-click Marionette cannot make). What the add-on answered. A first highlight
+    keeps the page, which on a long page takes longer than the connection's own 30 s."""
+    m.s.settimeout(wait_ms / 1000 + 20)
+    try:
+        return _highlight_in_tab(m, host, page_part, text, wait_ms, before)
+    finally:
+        m.s.settimeout(30)
+
+
+def _highlight_in_tab(m, host: str, page_part: str, text: str, wait_ms: int, before: str):
+    new_tab(m, f"moz-extension://{host}/launcher.html", 2)
+    m.cmd("WebDriver:SetTimeouts", {"script": wait_ms})
+    r = m.cmd("WebDriver:ExecuteAsyncScript", {"args": [page_part, text, before], "scriptTimeout": wait_ms, "script": """
+        const [part, text, before, done] = arguments;
+        const b = window.browser || (window.wrappedJSObject || {}).browser;
+        b.tabs.query({}).then((ts) => {
+          const t = ts.find((x) => (x.url || '').includes(part));
+          if (!t) return done(JSON.stringify({ ok: false, error: 'no tab' }));
+          b.runtime.sendMessage({ type: 'highlight-tab', tab: t.id, text, before }).then((r) => done(JSON.stringify(r ?? null)), (e) => done(JSON.stringify({ ok: false, error: String(e) })));
+        });"""})
+    v = r.get("value") if isinstance(r, dict) else r
+    try:
+        return json.loads(v) or {}
+    except (ValueError, TypeError):
+        return {"ok": False, "error": str(v)}
+
+
+def reading_pdfs(ff: Path, work: Path) -> None:
+    """**Highlight a PDF in formicaria's browser** (`decisions.md` 2026-11-29). A PDF of the vault, open
+    in Firefox's viewer: *Highlight in formicaria* puts the words, with the page they are on, into the
+    PDF's note (made for it); `((` then quotes them with that page; the quote's link opens the PDF on
+    the page."""
+    who = "a reader of PDFs"
+    pdf = two_page_pdf(["Introduction to the colony.", "Leafcutter ants farm a fungus underground."])
+    req = urllib.request.Request(f"{SERVER}/api/ingest?name=leafcutters.pdf&vault=", data=pdf, method="POST",
+                                 headers={"Content-Type": "application/octet-stream"})
+    asset = json.load(urllib.request.urlopen(req, timeout=60))
+    h = asset["assets"][0].split(":", 1)[1]
+    m = launch(ff, work / "profile-pdf-reader", f"{SERVER}/f/group/Library",
+               'user_pref("browser.window.width", 1440);\nuser_pref("browser.window.height", 900);\n')
+    try:
+        time.sleep(5)
+        host = chrome(m, f"return WebExtensionPolicy.getByID('{ADDON}')?.mozExtensionHostname")
+        new_tab(m, f"{SERVER}/api/blob/asset%3Asha256-{h}?kind=view", 6)
+        said = highlight_in_tab(m, host, f"sha256-{h}", "farm a fungus underground")
+        check(who, "Highlight in a PDF answers with its page", bool(said.get("ok")) and said.get("page") == 2, str(said)[:300])
+        note = bc.post("/api/get", {"id": said.get("note", "")}) or {}
+        body = note.get("body", "")
+        check(who, "the PDF's note is made, named after the file, tagged paper",
+              note.get("title") == "Highlights: leafcutters.pdf" and "paper" in (note.get("tags") or []), str(note.get("title")))
+        check(who, "the words are a line in it, with the page",
+              f"- ==farm a fungus underground== — [p. 2](asset:sha256-{h}#page=2&search=farm%20a%20fungus%20underground&phrase=true)" in body, body[-300:])
+        again = highlight_in_tab(m, host, f"sha256-{h}", "Introduction to the colony")
+        check(who, "a second highlight goes into the same note, with its page",
+              again.get("note") == said.get("note") and again.get("page") == 1, str(again)[:200])
+        undone = tell_addon(m, host, {"type": "highlight-undo", "undoLine": again.get("undoLine")})
+        body = (bc.post("/api/get", {"id": said.get("note", "")}) or {}).get("body", "")
+        check(who, "Undo takes the PDF highlight's line out, and only it",
+              bool(undone.get("ok")) and "Introduction to the colony" not in body and "farm a fungus underground" in body, f"{undone} {body[-200:]}")
+        # The link opens the PDF on its page (Firefox's own viewer follows #page).
+        close_tabs(m, f"sha256-{h}", "moz-extension:")
+        new_tab(m, f"{SERVER}/api/blob/asset%3Asha256-{h}?kind=view#page=2&search=farm%20a%20fungus&phrase=true", 6)
+        on = wait_for(m, "const a = (window.wrappedJSObject || window).PDFViewerApplication; return a && a.pdfViewer && a.pdfViewer.currentPageNumber", 15)
+        check(who, "the quote's link opens the PDF on its page", on == 2, str(on))
+        # `((` in a note quotes it, the page in its source line.
+        close_tabs(m, f"sha256-{h}")
+        made = bc.post("/api/create_notes", {"notes": [{"title": "Thesis notes", "body": "Fungus.\n", "props": {}}]})
+        goto(m, f"{SERVER}/f/note/{made[0]['id']}", 5)
+        content(m, "document.querySelector('.read p').click(); return true;", 800)
+        def key(k: str) -> None:
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": [
+                {"type": "keyDown", "value": k}, {"type": "keyUp", "value": k}]}]})
+            m.cmd("WebDriver:ReleaseActions")
+        key("\ue010"); key("\ue007")
+        for ch in "((fungus":
+            key(ch)
+        offered = wait_for(m, "const l = [...document.querySelectorAll('[role=listbox][aria-label=\"quote a highlight\"]')].find((e) => e.getBoundingClientRect().width > 0); return l ? l.textContent.slice(0, 160) : null", 8)
+        check(who, "(( lists the PDF's highlight", bool(offered) and "farm a fungus underground" in (offered or ""), str(offered))
+        key("\ue007"); time.sleep(1.2)
+        key("\ue00c"); time.sleep(2)
+        quoted = (bc.post("/api/get", {"id": made[0]["id"]}) or {}).get("body", "")
+        check(who, "the quote names the page and links to it",
+              "> farm a fungus underground" in quoted and ", p. 2](asset:sha256-" in quoted and "#page=2" in quoted, quoted[-240:])
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the browser still open", False, repr(e)[:200])
+    bc.stop(ff)
+
+
+
+def reading_a_web_page(ff: Path, work: Path) -> None:
+    """**Highlight on a web page in formicaria's browser** (`decisions.md` 2026-11-29): the first
+    highlight keeps the page and marks the words in its copy; the next marks the same copy, not a new
+    one; Undo takes the marks off."""
+    who = "a reader of web pages"
+    m = launch(ff, work / "profile-page-reader", f"{SERVER}/f/group/Library",
+               'user_pref("browser.window.width", 1440);\nuser_pref("browser.window.height", 900);\n')
+    def note_of(r: dict) -> dict:
+        return (bc.post("/api/get", {"id": r["note"]}) or {}) if r.get("note") else {}
+    try:
+        time.sleep(5)
+        host = chrome(m, f"return WebExtensionPolicy.getByID('{ADDON}')?.mozExtensionHostname")
+        page = "https://example.com/"
+        new_tab(m, page, 6)
+        first = highlight_in_tab(m, host, "example.com", "documentation examples")
+        check(who, "Highlight on a web page keeps it and marks the words", bool(first.get("ok")), str(first)[:300])
+        kept = note_of(first)
+        check(who, "the words are marked in the page's kept note", "==documentation examples==" in kept.get("body", ""), kept.get("body", "")[:300])
+        second = highlight_in_tab(m, host, "example.com", "needing permission")
+        kept2 = note_of(second)
+        check(who, "a second highlight marks the same kept note, not a new copy",
+              bool(second.get("note")) and second.get("note") == first.get("note") and "==needing permission==" in kept2.get("body", ""), str(second)[:200])
+        undone = tell_addon(m, host, {"type": "highlight-undo", "undoHighlight": second.get("undoHighlight")})
+        kept3 = note_of(first).get("body", "")
+        check(who, "Undo takes that highlight's marks off, and only its",
+              bool(undone.get("ok")) and "==needing permission==" not in kept3 and "needing permission" in kept3
+              and "==documentation examples==" in kept3, f"{undone} {kept3[:300]}")
+        # As a person does it: drag over the words, press formicaria's icon, then Highlight.
+        close_tabs(m, "moz-extension:")
+        sw = m.cmd("WebDriver:GetWindowHandles")
+        sw = sw["value"] if isinstance(sw, dict) else sw
+        for h in sw:
+            m.cmd("WebDriver:SwitchToWindow", {"handle": h})
+            if "example.com" in m.cmd("WebDriver:GetCurrentURL")["value"]:
+                break
+        box = content(m, """const p = [...document.querySelectorAll('p')].find((e) => e.textContent.includes('without'));
+                            const t = p && [...p.childNodes].find((n) => n.nodeType === 3 && n.data.includes('without'));
+                            if (!t) return null;
+                            const r = document.createRange(); const at = t.data.indexOf('without');
+                            r.setStart(t, at); r.setEnd(t, at + 'without'.length);
+                            const a = r.getBoundingClientRect();
+                            return [a.left + 1, a.top + a.height / 2, a.right - 1];""")
+        check(who, "set up: the words to drag over are on the page", bool(box), str(box))
+        if box:
+            x0, y, x1 = int(box[0]), int(box[1]), int(box[2])
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+                {"type": "pointerMove", "x": x0, "y": y}, {"type": "pointerDown", "button": 0},
+                {"type": "pointerMove", "x": x1, "y": y, "duration": 300}, {"type": "pointerUp", "button": 0}]}]})
+            m.cmd("WebDriver:ReleaseActions")
+            time.sleep(1.2)
+            chip = content(m, "const h = document.querySelector('formicaria-chip'); if (!h) return null; const r = h.getBoundingClientRect(); return [r.left, r.top, r.width, r.height];")
+            check(who, "dragging over words shows formicaria's icon by them", bool(chip), str(chip))
+            if chip:
+                cx, cy = int(chip[0] + 14), int(chip[1] + 14)
+                def click_at(x: int, y: int) -> None:
+                    m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+                        {"type": "pointerMove", "x": x, "y": y}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]})
+                    m.cmd("WebDriver:ReleaseActions")
+                click_at(cx, cy)
+                time.sleep(0.8)
+                # The chooser opens where the icon was; its first row is Highlight.
+                click_at(int(chip[0] + 60), int(chip[1] + 6 + 16))
+                body = ""
+                for _ in range(30):
+                    time.sleep(1)
+                    body = note_of(first).get("body", "")
+                    if "==without==" in body:
+                        break
+                check(who, "the icon's Highlight marks the dragged words in the kept note", "==without==" in body, body[:300])
+                said = wait_for(m, "const h = document.querySelector('formicaria-bubble'); return h ? 'shown' : null", 6)
+                check(who, "the bubble says what happened, on the page", said == "shown", str(said))
+        # In the page's saved copy (opened from the kept note): the words marked in that same note.
+        copy = re.search(r"asset:sha256-([0-9a-f]{64})", note_of(first).get("body", ""))
+        check(who, "set up: the kept note links the page's copy", bool(copy))
+        if copy:
+            # Opened from the browser's side, not waited on: the copy is served sealed off (a sandbox),
+            # and a navigation driven from here waits for a load it does not report.
+            chrome(m, f"""gBrowser.addTab({json.dumps(SERVER + '/api/blob/asset%3Asha256-' + copy.group(1) + '?kind=view')},
+                          {{ triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }}); return true;""")
+            time.sleep(4)
+            in_copy = highlight_in_tab(m, host, f"sha256-{copy.group(1)}", "This domain")
+            kept4 = note_of(first).get("body", "")
+            check(who, "Highlight in the saved copy marks the words in the page's note",
+                  bool(in_copy.get("ok")) and in_copy.get("note") == first.get("note") and "==This domain==" in kept4,
+                  f"{str(in_copy)[:200]} {kept4[:200]}")
+        # A phrase the page has twice: the second one chosen, by the words before it.
+        wiki = "https://en.wikipedia.org/wiki/Ant"
+        new_tab(m, wiki, 8)
+        pick = content(m, """const ps = [...document.querySelectorAll('#mw-content-text p')]
+                                 .map((p) => p.innerText).filter((t) => t.length > 80);
+                             const all = ps.join('\\n');
+                             const ws = [...all.matchAll(/[A-Za-z]+/g)];
+                             const seen = new Map();
+                             for (let i = 0; i + 2 < ws.length; i++) {
+                               const k = ws[i][0] + ' ' + ws[i + 1][0] + ' ' + ws[i + 2][0];
+                               if (k.length < 14) continue;
+                               if (seen.has(k)) return { text: k, before: all.slice(Math.max(0, ws[i].index - 200), ws[i].index) };
+                               seen.set(k, i);
+                             }
+                             return null;""")
+        check(who, "set up: the page has a phrase twice", bool(pick), str(pick))
+        if pick:
+            twice = highlight_in_tab(m, host, "wiki/Ant", pick["text"], before=pick["before"])
+            body = (bc.post("/api/get", {"id": twice.get("note", "")}) or {}).get("body", "") if twice.get("note") else ""
+            prose = re.sub(r"\]\([^)]*\)", "]", body)
+            marks = [mm for mm in re.finditer(r"==(.+?)==", prose) if re.sub(r"[^A-Za-z]+", " ", mm.group(1)).strip() == pick["text"]]
+            before_words = re.findall(r"[A-Za-z]+", pick["before"])[-3:]
+            at = marks[0].start() if marks else -1
+            ok = len(marks) == 1 and re.findall(r"[A-Za-z]+", prose[:at])[-3:] == before_words
+            check(who, "of a phrase the page has twice, the one selected is marked", ok and bool(twice.get("ok")),
+                  f"{pick['text']!r} marks={len(marks)} before={before_words} got={re.findall(r'[A-Za-z]+', prose[:at])[-3:] if at >= 0 else None} {str(twice)[:160]}")
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the browser still open", False, repr(e)[:200])
+    bc.stop(ff)
+
+
 def researcher(ff: Path, work: Path) -> None:
     """**A researcher: read, highlight, write, go back, recall** (`decisions.md` 2026-11-29). In a note
     being read, a selection offers Highlight, which marks the words in its text; `((` in another note
@@ -2175,6 +2424,8 @@ def main() -> None:
             "reader": lambda: saved_page_reader(work),
             "media": lambda: media_saver(ff, work),
             "researcher": lambda: researcher(ff, work),
+            "pdf-reader": lambda: reading_pdfs(ff, work),
+            "page-reader": lambda: reading_a_web_page(ff, work),
         }
         # `FM_USABILITY_ONLY=media` runs one while working on it; a release runs them all.
         only = os.environ.get("FM_USABILITY_ONLY", "").split(",")

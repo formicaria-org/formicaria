@@ -146,6 +146,7 @@ const GESTURES = new Set([
   'keep',
   'save-media',
   'bring-selection',
+  'highlight-selection',
   'bring-piece',
   'link-instead',
   'ask-assistant',
@@ -1062,6 +1063,20 @@ omnibox.onInputEntered.addListener((text) => {
       .then((to) => replaceIn(m.note, m.from, to))
       .catch((e: unknown) => ({ ok: false, error: msg(e) }));
   }
+  // **Highlight** from the selection's chooser (`select.ts`), in the tab that sent it; or in a tab
+  // named (`ci/usability-check.py`, as for Save page).
+  if (m?.type === 'highlight-selection' && st?.id != null) {
+    return highlightIn(st.id, String(m.text ?? ''), String(m.before ?? ''));
+  }
+  if (m?.type === 'highlight-tab' && typeof m.tab === 'number') {
+    return highlightAndSay(m.tab, String(m.text ?? ''), String(m.before ?? ''));
+  }
+  if (m?.type === 'highlight-undo') {
+    return unhighlight(m as Pick<Highlighted, 'undoHighlight' | 'undoLine'>).catch((e) => ({
+      ok: false,
+      error: msg(e),
+    }));
+  }
   if (m?.type === 'undo') {
     return replaceIn(m.note, m.from, '').catch((e) => ({ ok: false, error: msg(e) }));
   }
@@ -1173,6 +1188,13 @@ void menus.removeAll().then(() => {
     title: bringTitle(),
     contexts: ['selection', 'image', 'link', 'video', 'audio', 'page'],
   });
+  // **Highlight** (`decisions.md` 2026-11-29): the words marked in the page's kept note, or in a PDF
+  // of the vault (where the add-on cannot reach the page, so this menu is the way in).
+  menus.create({
+    id: 'formicaria-highlight',
+    title: 'Highlight in formicaria',
+    contexts: ['selection'],
+  });
   menus.create({ id: 'formicaria-save', title: 'Save page in formicaria', contexts: ['page'] });
   menus.create({ id: 'formicaria-pick', title: 'Pick from this page…', contexts: ['page'] });
   menus.create({
@@ -1230,6 +1252,130 @@ function keeping(tab: number, on: boolean) {
     .catch(() => {});
 }
 
+/** What a highlight did, for the bubble on the spot and for Undo. */
+export interface Highlighted {
+  ok: boolean;
+  error?: string;
+  /** The sentence to show. */
+  say?: string;
+  note?: string;
+  title?: string;
+  page?: number | null;
+  /** To undo a page's highlight: the note, and the highlighted words. */
+  undoHighlight?: { note: string; text: string };
+  /** To undo a PDF's: the line added. */
+  undoLine?: { note: string; line: string };
+}
+
+/** **Highlight, in formicaria's browser** (`decisions.md` 2026-11-29). In a PDF of the vault (Firefox's
+ *  viewer at `/api/blob/…`), the words go into the PDF's note as a line with their page
+ *  (`highlight_pdf`). On a web page, the page's kept copy is marked: the note already saved for its
+ *  address when there is one whose text holds the words, else the page is kept first (one note per
+ *  address). The words are found in the note's text by `highlight.ts`, the same code the read view
+ *  uses, which refuses rather than misplace them; `before` (the words just before the selection on
+ *  the page) tells repeated words apart. */
+export async function highlightIn(tab: number, text: string, before = ''): Promise<Highlighted> {
+  try {
+    const c = await config();
+    const url = ((await tabsEvents.get(tab)) as { url?: string }).url ?? '';
+    if (!text.trim()) throw new Error('Select the words to highlight first.');
+    if (url.startsWith(c.server) && /\/api\/blob\//.test(url)) {
+      const r = (await call(
+        c.server,
+        c.key,
+        'highlight_pdf',
+        JSON.stringify({ reference: url, text, before }),
+        true,
+      )) as { note: string; title: string; page: number | null; line: string; marked: boolean };
+      // A saved page's copy (it opens from the same address): its words marked in the page's note.
+      if (r.marked) {
+        return {
+          ok: true,
+          note: r.note,
+          title: r.title,
+          say: `Highlighted in “${r.title}”`,
+          undoHighlight: { note: r.note, text: text.split(/\s+/).filter(Boolean).join(' ') },
+        };
+      }
+      return {
+        ok: true,
+        note: r.note,
+        title: r.title,
+        page: r.page,
+        say: r.page
+          ? `Highlighted, p. ${r.page}, in “${r.title}”`
+          : `Highlighted in “${r.title}” (its page was not found in the PDF's text)`,
+        undoLine: { note: r.note, line: r.line },
+      };
+    }
+    if (!/^https?:/.test(url))
+      throw new Error(`Only a web page or a PDF of your notes, not ${url || 'this tab'}.`);
+    // The server marks the words in the note keeping this page (`highlight_page`): the add-on reads
+    // no note's text and writes none whole.
+    const mark = async () =>
+      (await call(
+        c.server,
+        c.key,
+        'highlight_page',
+        JSON.stringify({ url, text, before }),
+        true,
+      )) as { note: string | null; title: string };
+    const words = text.split(/\s+/).filter(Boolean).join(' ');
+    const done = (r: { note: string | null; title: string }, say: string): Highlighted => ({
+      ok: true,
+      note: r.note!,
+      title: r.title,
+      say,
+      undoHighlight: { note: r.note!, text: words },
+    });
+    const first = await mark();
+    if (first.note) return done(first, `Highlighted in “${first.title}”`);
+    // Not kept yet (or its copy lacks the words): keep the page, then mark its new copy.
+    const k = await keep(tab);
+    if (!k.ok || !k.id) throw new Error(k.error || 'The page could not be kept.');
+    const again = await mark();
+    if (again.note) return done(again, `Page kept, and highlighted in “${again.title}”`);
+    const why = 'the page is kept, but the words were not found in its copy; mark them in the note';
+    return { ok: false, note: k.id, error: why, say: `Not highlighted: ${why}.` };
+  } catch (e) {
+    return { ok: false, error: msg(e), say: `Not highlighted: ${msg(e)}` };
+  }
+}
+
+/** Undo a highlight: its marks taken off, or a PDF's line taken out (`highlight_undo`). */
+async function unhighlight(h: Pick<Highlighted, 'undoHighlight' | 'undoLine'>) {
+  const c = await config();
+  const note = h.undoHighlight?.note ?? h.undoLine?.note;
+  if (!note) return { ok: false, error: 'Nothing to undo.' };
+  await call(
+    c.server,
+    c.key,
+    'highlight_undo',
+    JSON.stringify({ note, text: h.undoHighlight?.text ?? '', line: h.undoLine?.line ?? '' }),
+    true,
+  );
+  return { ok: true };
+}
+
+/** Highlight from the menu: said in formicaria, or in a notification when no window of it is open. */
+async function highlightAndSay(tab: number, text: string, before = '') {
+  const h = await highlightIn(tab, text, before);
+  const said = await ask({
+    type: 'toast',
+    text: h.ok ? h.say! : `Not highlighted: ${h.error}`,
+    id: h.note,
+  }).catch(() => null);
+  if (!said?.ok) {
+    void browser.notifications.create({
+      type: 'basic',
+      title: h.ok ? 'Highlighted in formicaria' : 'Not highlighted',
+      message: h.ok ? (h.say ?? '') : (h.error ?? ''),
+      iconUrl: 'icon.svg',
+    });
+  }
+  return h;
+}
+
 export async function savePage(tab: number) {
   keeping(tab, true);
   const k = await keep(tab).finally(() => keeping(tab, false));
@@ -1264,6 +1410,14 @@ menus.onClicked.addListener((info, tab) => {
     targetElementId?: number;
   };
   if (i.menuItemId === 'formicaria-save') return void savePage(id);
+  if (i.menuItemId === 'formicaria-highlight') {
+    return void (async () => {
+      // A web page: its own words and what comes before them (the add-on can read it); a PDF in
+      // Firefox's viewer: the words the menu was given.
+      const s = await selectionIn(id, i.frameId).catch(() => ({ html: '', text: '' }));
+      await highlightAndSay(id, s.text || i.selectionText || '');
+    })();
+  }
   if (i.menuItemId === 'formicaria-media') return void saveMedia(id);
   if (i.menuItemId === 'formicaria-pick') {
     return void browser.tabs

@@ -168,6 +168,13 @@ piece you bring in ends with a link to the page **at that passage**, and when. T
 is `web`, with the exact address and the time. Every source formicaria reads from (mail, calendars, files, and later a watch)
 describes what it brings the same way.
 
+## Highlight a page or a PDF
+
+Select words on a page and press formicaria's icon, then **Highlight**, or right-click and choose
+**Highlight in formicaria**. The page is kept the first time, and the words are marked in its note.
+In a PDF of your notes the same right-click puts the words, with their page, into the PDF's note.
+[Highlights, quotes and review](./highlights-and-review.md) explains what you can do with them next.
+
 ## Bookmarks
 
 Press **☆** in the address bar, or **Ctrl+D**, as in any Firefox. Firefox keeps its bookmark (so

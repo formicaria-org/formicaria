@@ -17276,3 +17276,40 @@ no new file. It widens what ships by two read commands (`highlights`, `reviews`)
 page, one note per address), Highlight on a PDF in its viewer (into the paper note, the page found
 from `pdftotext`'s form feeds), fm's own PDF reader (still deferred, `papers-plan.md`), colours,
 decks, AI-made questions. See `known-issues.md`.
+
+## 2026-11-29 (later) — Highlight a PDF and a web page in formicaria's browser; three narrow routes for the add-on `#data` `#ui`
+
+**Context.** The owner, on 0.64.0, which highlighted in notes only and listed PDFs and pages as known
+issues: *"you are basically not doing the actual thing I asked, putting it in known issues?"*. The
+question had been about exactly that: a PDF, a passage highlighted, then quoted.
+
+**Four questions.** `#data` (where a PDF's and a page's highlights live) and `#ui` (the gestures).
+It **extends** 2026-11-15's narrow exception for the add-on (`browser.rs: EXTENSION_ROUTES`, *the
+capture routes and nothing else*) by three routes, and so earns this entry. A first draft let the
+add-on `get` and `update_body` any note; that would have let it read every note, and was dropped.
+
+**Decided.**
+1. **`#data` A PDF's highlight is a line in the PDF's note**, `- ==words== — [p. N](asset:sha256-…#page=N&search=…&phrase=true)`.
+   The note is the one pointing at the PDF (a `paper` note first); none: *Highlights: <file>*, tagged
+   `paper`, linking it. The page comes from the text `pdftotext` extracted at ingest (a form feed per
+   page); a scan has no page, and is kept and said so. The PDF is never changed.
+2. **`#data` A page's highlight marks the words in the note keeping that page** (its `source_url`).
+   The first highlight keeps the page (*Save page*); later ones mark the same note, never a new copy.
+   The server finds the words (`study.rs: wrap_words`); the words just before the selection on the
+   page tell repeated ones apart. The same cases as the read view's marking (`highlight.fixtures.json`).
+3. **`#ui` *Highlight in formicaria* on the right-click menu of a selection**, on a page and in
+   Firefox's PDF viewer (where the add-on cannot reach the page). On a page, formicaria's icon by a
+   selection offers **Highlight** too. What happened is said in the bubble or as formicaria's toast,
+   with Undo where it can be undone.
+4. **`#data` The add-on may call `highlight_pdf`, `highlight_page` and `highlight_undo`, nothing
+   wider.** They add a line to the PDF's note, mark words already in a page's note, or take either
+   back. The add-on reads no note's text and writes none whole. **Read this before adding a route
+   to `EXTENSION_ROUTES`.**
+5. The phone highlights in notes only, for now: its PDFs open in the phone's PDF app.
+6. **Highlighting in a saved page's copy** (it opens from `/api/blob/…` like a PDF) marks the words in
+   the note keeping the page, not a PDF line.
+
+**Found on the way, fixed:** a saved page with an inline `<svg>` near its top was sniffed as
+`image/svg+xml` (`fm_core::ingest::sniff_svg`), so its copy downloaded instead of opening. A document
+that starts as HTML is now HTML (`tests/ingest.rs`).
+

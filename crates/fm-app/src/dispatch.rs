@@ -787,6 +787,9 @@ fn takes_history(cmd: &str) -> bool {
         "ingest",
         "ingest_chunk",
         "clip_save",
+        "highlight_pdf",
+        "highlight_page",
+        "highlight_undo",
         // A per-device file, no vault and no git: it must not wait on the history lock.
         "set_clock",
         "set_privacy",
@@ -1098,6 +1101,46 @@ fn dispatch_inner(
                 .unwrap_or_default();
             let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
             json(crate::study::highlights(&lock()?.store(scope), &near, limit).map_err(err)?)
+        }
+        // **Highlight in a PDF** (`study.rs`): the line, with its page, in the PDF's note (made if
+        // there is none, in the PDF's own vault). From the add-on's menu in Firefox's PDF viewer.
+        "highlight_pdf" => {
+            let mut g = lock()?;
+            let reference = s("reference");
+            let home = crate::study::asset_vault(&g.store(scope), &reference).map_err(err)?;
+            let vault = g.config(scope, &home)?.name;
+            json(
+                crate::study::highlight_pdf(
+                    &mut g.store(scope),
+                    &vault,
+                    &reference,
+                    &s("text"),
+                    &s("before"),
+                )
+                .map_err(err)?,
+            )
+        }
+        // **Highlight on a web page** (`study.rs`): the words marked in the note keeping the page;
+        // `note: null` when none holds them (the add-on keeps the page, then asks again).
+        "highlight_page" => json(
+            crate::study::highlight_page(
+                &mut lock()?.store(scope),
+                &s("url"),
+                &s("text"),
+                &s("before"),
+            )
+            .map_err(err)?,
+        ),
+        // Undo a highlight made from the browser: its marks off, or a PDF's line gone.
+        "highlight_undo" => {
+            crate::study::highlight_undo(
+                &mut lock()?.store(scope),
+                &s("note"),
+                &s("text"),
+                &s("line"),
+            )
+            .map_err(err)?;
+            json(serde_json::json!({ "ok": true }))
         }
         // Notes whose `review` day has come (`study.rs`). Not `due`: only a task is overdue.
         "reviews" => json(crate::study::reviews(&lock()?.store(scope), &s("today")).map_err(err)?),

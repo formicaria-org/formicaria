@@ -4,18 +4,23 @@ Honest status of rough edges, deferred work, and things that will bite you.
 Keep this current: when you fix something, delete its entry; when you hit a new
 trap, add one. Newest concerns first within each section.
 
-## Highlights: what is not there yet (2026-11-29)
+## Highlights: limits (2026-11-29)
 
-- **No Highlight on a web page or a PDF in formicaria's browser.** Only a note's read view
-  highlights (a saved page's note included). Steps 3 and 4 of the plan: a page's highlight saves it
-  (one note per address), a PDF's goes into its paper note as `- ==words== — [p. N](asset:…#page=N&search=…)`,
-  the page found from `pdftotext`'s form feeds. Both need the browser spike first (does the pinned
-  ESR's viewer follow `#search`; do Text Fragments work under a saved page's sandbox CSP).
+- **A PDF's highlight is not drawn inside the PDF.** It is a line in the PDF's note; following its
+  link opens Firefox's viewer on the page with the words found (`#page`, `#search`). Drawing in the
+  PDF needs fm's own reader (`papers-plan.md`, deferred).
+- **A scanned PDF has no text**, so its highlights have no page (the link opens the PDF and searches
+  for the words, which a scan cannot answer either).
+- **The phone highlights in notes only.** Its PDFs open in the phone's PDF app and its web pages in
+  formicaria's page, neither of which offers Highlight yet.
+- **A page's highlight is found in its kept copy by the words**, the words just before the selection
+  telling repeated ones apart. A copy that dropped or reworded the passage (Readability's cleanup)
+  is refused, and the bubble says to mark it in the note.
 - **The arrival mark needs CSS Custom Highlights.** Where an engine lacks them (an old Android
   WebView), a quote's link scrolls to the words without marking them.
-- **A highlight is found by its words.** When the read view shows the words a different number of
-  times than the text holds them (an embedded note, a chip's title), Highlight refuses rather than
-  guess; the person types `==` instead. The same rule makes Remove refuse when the marks and the
+- **A highlight in a note is found by its words.** When the read view shows the words a different
+  number of times than the text holds them (an embedded note, a chip's title), Highlight refuses rather
+  than guess; the person types `==` instead. The same rule makes Remove refuse when the marks and the
   text disagree.
 - **Highlights are found by scanning bodies**, like `backlinks`: once per `((`, O(notes). Fine at
   10k notes; an index would be the next step past that.

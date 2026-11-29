@@ -1,18 +1,69 @@
 {
-  "_": "Shared by highlight.test.ts and fm-app's highlight_spans test: what counts as a highlight, and its words. Change both sides together.",
+  "_": "Shared by highlight.test.ts and fm-app's study.rs tests: what counts as a highlight (spans), and and, for study.rs alone, how a selection made on a web page is marked in the note keeping it (pageWraps, study.rs wrap_words). Change both sides together.",
   "spans": [
-    { "body": "plain text", "spans": [] },
-    { "body": "one ==marked passage== here", "spans": [{ "text": "marked passage" }] },
-    { "body": "==first== and ==second==", "spans": [{ "text": "first" }, { "text": "second" }] },
+    {
+      "body": "plain text",
+      "spans": []
+    },
+    {
+      "body": "one ==marked passage== here",
+      "spans": [
+        {
+          "text": "marked passage"
+        }
+      ]
+    },
+    {
+      "body": "==first== and ==second==",
+      "spans": [
+        {
+          "text": "first"
+        },
+        {
+          "text": "second"
+        }
+      ]
+    },
     {
       "body": "a ==bold **word** and [a link](https://example.org)== end",
-      "spans": [{ "text": "bold word and a link" }]
+      "spans": [
+        {
+          "text": "bold word and a link"
+        }
+      ]
     },
-    { "body": "```\n==not this==\n```\n==but this==", "spans": [{ "text": "but this" }] },
-    { "body": "inline `==code==` and ==real==", "spans": [{ "text": "real" }] },
-    { "body": "== spaced == is not one", "spans": [] },
-    { "body": "==across\nlines== in a paragraph", "spans": [{ "text": "across lines" }] },
-    { "body": "==not\n\nacross== paragraphs", "spans": [] },
+    {
+      "body": "```\n==not this==\n```\n==but this==",
+      "spans": [
+        {
+          "text": "but this"
+        }
+      ]
+    },
+    {
+      "body": "inline `==code==` and ==real==",
+      "spans": [
+        {
+          "text": "real"
+        }
+      ]
+    },
+    {
+      "body": "== spaced == is not one",
+      "spans": []
+    },
+    {
+      "body": "==across\nlines== in a paragraph",
+      "spans": [
+        {
+          "text": "across lines"
+        }
+      ]
+    },
+    {
+      "body": "==not\n\nacross== paragraphs",
+      "spans": []
+    },
     {
       "body": "- ==the words== — [p. 4](asset:sha256-0123abcd#page=4&search=the%20words&phrase=true)",
       "spans": [
@@ -21,6 +72,75 @@
           "place": "asset:sha256-0123abcd#page=4&search=the%20words&phrase=true"
         }
       ]
+    }
+  ],
+  "pageWraps": [
+    {
+      "body": "Leafcutter ants farm a fungus.",
+      "text": "farm a fungus",
+      "want": "Leafcutter ants ==farm a fungus==."
+    },
+    {
+      "body": "Attention is all you need.",
+      "text": "tention is al",
+      "want": "==Attention is all== you need."
+    },
+    {
+      "body": "Ants farm. The queen stays below.\n\nLater: the queen stays below while workers go out.",
+      "text": "queen stays below",
+      "before": "notes from the field. Later: the",
+      "want": "Ants farm. The queen stays below.\n\nLater: the ==queen stays below== while workers go out."
+    },
+    {
+      "body": "Ants farm. The queen stays below.\n\nLater: the queen stays below while workers go out.",
+      "text": "queen stays below",
+      "before": "",
+      "want": "Ants farm. The ==queen stays below==.\n\nLater: the queen stays below while workers go out."
+    },
+    {
+      "body": "one **two three** four",
+      "text": "three four",
+      "want": "one ==**two three** four=="
+    },
+    {
+      "body": "see [the paper](https://example.org/p) for more",
+      "text": "see the paper",
+      "want": "==see [the paper](https://example.org/p)== for more"
+    },
+    {
+      "body": "- alpha beta\n- gamma delta",
+      "text": "beta gamma",
+      "want": "- alpha ==beta==\n- ==gamma== delta"
+    },
+    {
+      "body": "one ==two three== four five",
+      "text": "three four",
+      "want": "one ==two three four== five"
+    },
+    {
+      "body": "read [it](https://x.org/deep-reading) on deep reading",
+      "text": "deep reading",
+      "want": "read [it](https://x.org/deep-reading) on ==deep reading=="
+    },
+    {
+      "body": "nothing like it here",
+      "text": "absent words",
+      "want": null
+    },
+    {
+      "body": "```\nsome code here\n```",
+      "text": "code here",
+      "want": null
+    },
+    {
+      "body": "مثال: This domain is for use in documentation examples, ‘naïve’ café.",
+      "text": "documentation examples",
+      "want": "مثال: This domain is for use in ==documentation examples==, ‘naïve’ café."
+    },
+    {
+      "body": "snake_case and *emphasis* in ہندی text",
+      "text": "emphasis in",
+      "want": "snake_case and ==*emphasis* in== ہندی text"
     }
   ]
 }

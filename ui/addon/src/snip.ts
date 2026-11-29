@@ -30,6 +30,9 @@ interface Result {
   what?: string;
   /** A sentence of its own, instead of *Into "…"*. */
   say?: string;
+  /** A highlight to undo (`background.ts: highlightIn`). */
+  undoHighlight?: { note: string; text: string };
+  undoLine?: { note: string; line: string };
 }
 
 const CANDIDATES =
@@ -252,9 +255,10 @@ export function bubble(at: { x: number; y: number }, r: Result) {
   const say = el(
     'span',
     '',
-    r.ok
-      ? (r.say ?? `Brought into the note “${r.title ?? 'your note'}”`)
-      : `Not brought in: ${r.error ?? ''}`,
+    r.say ??
+      (r.ok
+        ? `Brought into the note “${r.title ?? 'your note'}”`
+        : `Not brought in: ${r.error ?? ''}`),
   );
   b.append(say);
   const close = () => host.remove();
@@ -305,6 +309,20 @@ export function bubble(at: { x: number; y: number }, r: Result) {
       close();
     };
     b.append(o);
+  }
+  if (r.ok && (r.undoHighlight || r.undoLine)) {
+    const u = el('button', '', 'Undo');
+    u.onclick = async () => {
+      const done = await browser.runtime.sendMessage<Result>({
+        type: 'highlight-undo',
+        undoHighlight: r.undoHighlight,
+        undoLine: r.undoLine,
+      });
+      say.textContent = done?.ok ? 'Undone.' : `Not undone: ${done?.error ?? ''}`;
+      u.remove();
+      setTimeout(close, 2500);
+    };
+    b.append(u);
   }
   if (r.ok && r.inserted && r.note) {
     const u = el('button', '', 'Undo');

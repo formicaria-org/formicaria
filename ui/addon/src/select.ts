@@ -57,14 +57,25 @@ function hide() {
 }
 
 /** The selection as the background needs it: its HTML and its words. */
-function selected(): { html: string; text: string } | null {
+function selected(): { html: string; text: string; before: string } | null {
   const sel = getSelection();
   if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
   const text = sel.toString().trim();
   const div = document.createElement('div');
   for (let i = 0; i < sel.rangeCount; i++) div.append(sel.getRangeAt(i).cloneContents());
   if (!text && !div.querySelector('img, video, audio')) return null;
-  return { html: div.innerHTML, text };
+  // The words just before it on the page: what tells repeated words apart in the page's copy.
+  let before = '';
+  try {
+    const r = document.createRange();
+    r.setStart(document.body, 0);
+    const first = sel.getRangeAt(0);
+    r.setEnd(first.startContainer, first.startOffset);
+    before = r.toString().slice(-300);
+  } catch {
+    /* no words before */
+  }
+  return { html: div.innerHTML, text, before };
 }
 
 function inEditable(): boolean {
@@ -75,6 +86,9 @@ function inEditable(): boolean {
 
 interface Result {
   ok: boolean;
+  say?: string;
+  undoHighlight?: { note: string; text: string };
+  undoLine?: { note: string; line: string };
   title?: string;
   error?: string;
   note?: string;
@@ -99,7 +113,7 @@ async function bring(
  *  chooser** (owner, 2026-11-16: *"if one clicks on it … the user can search for the note where they
  *  want it to go, otherwise it is not clear"*): the note in front first (Enter), a field to find any
  *  other note, and a new note. */
-function chip(at: { x: number; y: number }, s: { html: string; text: string }) {
+function chip(at: { x: number; y: number }, s: { html: string; text: string; before?: string }) {
   if (!host) {
     host = document.createElement('formicaria-chip');
     root = host.attachShadow({ mode: 'closed' });
@@ -213,6 +227,21 @@ function chip(at: { x: number; y: number }, s: { html: string; text: string }) {
       if (e.key === 'Enter' && hits[0]) into({ note: hits[0].id, noteTitle: hits[0].title });
       if (e.key === 'Escape') hide();
     });
+    // **Highlight** (`decisions.md` 2026-11-29): the words marked in the page's kept note.
+    const mark = s.text
+      ? row('Highlight', () => {
+          hide();
+          void browser.runtime
+            .sendMessage<Result>({
+              type: 'highlight-selection',
+              text: s.text,
+              before: s.before ?? '',
+            })
+            .catch((e) => ({ ok: false, error: String(e) }) as Result)
+            .then((r) => bubble({ x: at.x, y: at.y + 4 }, r ?? { ok: false, error: 'no answer' }));
+        })
+      : null;
+    if (mark) menu.append(mark);
     menu.append(main, field, found);
     if (front) menu.append(row('Into a new note', () => into({ fresh: true })));
     menu.classList.add('open');

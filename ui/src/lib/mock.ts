@@ -1483,6 +1483,51 @@ export async function handle<T>(cmd: string, args: Record<string, unknown>): Pro
       }
       return out as T;
     }
+    // A PDF's highlight (`fm_app::study::highlight_pdf`): the mock keeps no PDF text, so the line has
+    // no page; it goes into a note made for it, as on the server when no note points at the PDF.
+    case 'highlight_pdf': {
+      const hex = /sha256[-:]([0-9a-f]{64})/i.exec(String(args.reference ?? ''))?.[1];
+      const text = String(args.text ?? '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .join(' ');
+      if (!hex || !text) throw new Error('a PDF and some words are needed');
+      const line = `- ==${text}== — [the PDF](asset:sha256-${hex}#search=${encodeURIComponent(text)}&phrase=true)`;
+      const [made] = tracker.createNotes(notes, [
+        { title: 'Highlights: the PDF', body: `${line}\n`, tags: ['paper'], start: '', props: {} },
+      ]);
+      bodyOverrides.set(made.id, `${line}\n`);
+      return { note: made.id, title: 'Highlights: the PDF', page: null, line, made: true } as T;
+    }
+    // A page's highlight (`fm_app::study::highlight_page`): the words marked in a note keeping the
+    // page (its `source_url`), when its text holds them as written.
+    case 'highlight_page': {
+      const url = String(args.url ?? '').split('#')[0];
+      const words = String(args.text ?? '')
+        .split(/\s+/)
+        .filter(Boolean)
+        .join(' ');
+      for (const n of notes.filter(isNote)) {
+        if (String(n.props?.source_url ?? '').split('#')[0] !== url) continue;
+        const body = noteDetail(n.id)?.body ?? '';
+        const at = body.indexOf(words);
+        if (!words || at < 0) continue;
+        bodyOverrides.set(n.id, `${body.slice(0, at)}==${words}==${body.slice(at + words.length)}`);
+        return { note: n.id, title: n.title ?? 'the page' } as T;
+      }
+      return { note: null, title: '' } as T;
+    }
+    // Undo a highlight from the browser (`fm_app::study::highlight_undo`).
+    case 'highlight_undo': {
+      const id = String(args.note ?? '');
+      const body = noteDetail(id)?.body ?? '';
+      const line = String(args.line ?? '');
+      const words = String(args.text ?? '');
+      const next = line ? body.replace(`${line}\n`, '') : body.replace(`==${words}==`, words);
+      if (next === body) throw new Error('that highlight is no longer in the note');
+      bodyOverrides.set(id, next);
+      return { ok: true } as T;
+    }
     // Notes under review whose day has come — mirrors `fm_app::study::reviews`.
     case 'reviews': {
       const today = String(args.today ?? '');

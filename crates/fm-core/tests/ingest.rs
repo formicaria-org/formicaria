@@ -117,6 +117,29 @@ fn svg_is_sniffed_as_image_even_though_infer_misses_it() {
     );
 }
 
+/// **A saved page that draws an SVG is still a page** (2026-11-29): a copy of a page with an inline
+/// `<svg>` near its top was sniffed as `image/svg+xml`, so the server sent it as a download and the
+/// copy never opened. Found highlighting in a saved copy of example.com.
+#[test]
+fn an_html_page_with_an_inline_svg_is_html_not_svg() {
+    let dir = tempdir().unwrap();
+    let store = BlobStore::new(dir.path());
+    let page = b"<!doctype html>\n<html lang=\"en\"><head><title>x</title></head><body><svg viewBox=\"0 0 1 1\"></svg></body></html>";
+    let ing = fm_core::ingest::ingest_bytes(dir.path(), "page.html", page).unwrap();
+    assert_ne!(ing.mime, "image/svg+xml");
+    assert_ne!(
+        fm_core::ingest::sniff_mime(&store.path_for(&ing.hash)).as_deref(),
+        Some("image/svg+xml")
+    );
+    // A BOM and upper case are still HTML; an SVG file is still an SVG.
+    let shouty = b"\xef\xbb\xbf  <HTML><svg/></HTML>";
+    let ing = fm_core::ingest::ingest_bytes(dir.path(), "shouty.html", shouty).unwrap();
+    assert_ne!(ing.mime, "image/svg+xml");
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>"#;
+    let ing = fm_core::ingest::ingest_bytes(dir.path(), "plain.svg", svg).unwrap();
+    assert_eq!(ing.mime, "image/svg+xml");
+}
+
 fn walk_count(dir: &std::path::Path) -> usize {
     let mut n = 0;
     if let Ok(entries) = fs::read_dir(dir) {
