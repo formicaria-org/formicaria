@@ -10,6 +10,7 @@
   import Rail from './Rail.svelte';
   import PlayerBar from '../lib/music/PlayerBar.svelte';
   import * as undo from '../lib/undo.svelte';
+  import * as nav from '../lib/nav.svelte';
   import UndoDelete from './UndoDelete.svelte';
   import ReminderBanner from '../lib/ReminderBanner.svelte';
   import ManualPanel from '../lib/ManualPanel.svelte';
@@ -96,7 +97,16 @@
     if (made) openItem(made.id);
   }
   onMount(() => {
-    const pop = () => {
+    const pop = (e: PopStateEvent) => {
+      // **Back's copy of the stack hears every step** (2026-11-29, found by the menu guard). The menus
+      // and the note's own entries on these pages go through `nav` (`nav.level`, `pushOwn`), which
+      // pushes an entry per open menu and steps back when one closes; with nobody telling it where the
+      // browser landed, its copy drifted, and a later close stepped back two entries: past the note,
+      // onto the page before. The app (`App.svelte`) has always told it; these pages now do too.
+      nav.popped(e.state);
+      // A menu's or the editor's own entry taken back is not a move: the page, and the note beside
+      // it, stay. Only a step to another address is.
+      if (location.pathname === path) return;
       path = location.pathname;
       item = null;
     };

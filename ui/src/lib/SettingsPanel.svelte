@@ -667,6 +667,8 @@
   // svelte-ignore state_referenced_locally
   let cat = $state<Cat>(category ?? lastCategory());
   let query = $state('');
+  /** The phone's sheet, all the way up (`grow`). */
+  let tall = $state(false);
   /** On a narrow screen: is a category open (true), or the list of them (false)? */
   // svelte-ignore state_referenced_locally
   let opened = $state(!!category);
@@ -1258,12 +1260,15 @@
 
 <svelte:window onkeydown={(e) => (capturing ? capture(e) : onkeydown(e))} />
 
-<div class="settings-overlay" class:page class:place>
-  {#if !page}
-    <button class="settings-backdrop" aria-label="close settings" onclick={onclose}></button>
-  {/if}
+<!-- **Beside the page, never over it** (`decisions.md` 2026-11-29, *Settings beside the page*; the
+     owner: *"if I press on a setting it obfuscates the main open page behind"*). No backdrop: on a
+     wide screen Settings is docked at the right, the page readable and usable beside it, so a change
+     to the look is seen as it is made; on a phone it is a sheet over the lower part of the screen,
+     the page above it, taller on request (or when the keyboard leaves little room). -->
+<div class="settings-overlay" class:page class:place class:docked={!page && !place}>
   <div
     class="panel"
+    class:tall
     class:actions-only={actionsMode}
     class:at-list={atList}
     class:searching={!!query.trim()}
@@ -1298,6 +1303,15 @@
           spellcheck="false"
           bind:value={query}
         />
+      {/if}
+      {#if !page && !place}
+        <!-- The phone's sheet only (hidden on a wide screen): all the way up, or back down. -->
+        <button
+          class="grow"
+          aria-label={tall ? 'make settings shorter' : 'make settings taller'}
+          title={tall ? 'Shorter, to see the page' : 'Taller'}
+          onclick={() => (tall = !tall)}>{tall ? '⌄' : '⌃'}</button
+        >
       {/if}
       {#if !place}<button class="x" aria-label="close" title="Close" onclick={onclose}>✕</button
         >{/if}
@@ -2514,13 +2528,23 @@
     border-radius: 0;
     background: transparent;
   }
-  .settings-backdrop {
-    position: fixed;
-    inset: 0;
-    padding: 0;
-    border: none;
-    background: rgb(0 0 0 / 0.45);
-    cursor: default;
+  /* **Docked** (2026-11-29): no backdrop, and only the panel takes clicks, so the page beside it
+     stays readable and usable. A wide screen: the right-hand side, full height. */
+  .settings-overlay.docked {
+    pointer-events: none;
+    justify-content: flex-end;
+    align-items: stretch;
+    padding-top: var(--safe-top);
+  }
+  .settings-overlay.docked .panel {
+    pointer-events: auto;
+    height: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    border-width: 0 0 0 1px;
+  }
+  .grow {
+    display: none;
   }
   .panel {
     position: relative;
@@ -3632,5 +3656,39 @@
   .move input {
     flex: 1;
     min-width: 0;
+  }
+  /* **The phone's sheet** (2026-11-29): the lower part of the screen, the page above it. Last in the
+     sheet so it wins over the narrow layout above. Half the screen, so a page above it keeps room to
+     be read (measured on a phone in the emulator: 62% left a web page 117px); at least 22rem when the
+     keyboard has taken the rest (the overlay is the height above it, `--app-h`), all of it when asked (`tall`). */
+  @media (max-width: 46rem) {
+    .settings-overlay.docked {
+      align-items: flex-end;
+      justify-content: stretch;
+    }
+    .settings-overlay.docked .panel {
+      width: 100%;
+      height: max(50%, min(100%, 22rem));
+      border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+      border-width: 1px 0 0;
+      box-shadow: 0 -6px 24px rgb(0 0 0 / 0.18);
+    }
+    .settings-overlay.docked .panel.tall {
+      height: 100%;
+    }
+    .settings-overlay.docked .grow {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      margin-inline-start: auto;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+    }
   }
 </style>

@@ -36,7 +36,7 @@ here. Status: ✅ shipped · 🟚 partial · 📋 planned. "the code wins" — v
 | **Music** | 🟚 | songs as logged notes; a deck and Songs/Albums/Artists/Playlists | `music-plan-2026-11-13.md` |
 | **Privacy · Save media · Videos** | 🟚 | phone: adblock with uBO's lists, app blocker, DoH; computer: Firefox strict, DoH, private windows; both: 🔥 closes web tabs + forgets, sites kept signed in, forget when closing; media from any site → Music/Videos/note | `privacy-plan-2026-11-19.md` |
 | **formicaria's browser** | 🟚 | Firefox ESR with formicaria's kit: the ant, feature and note tabs, Bring in, ☆ makes a bookmark note; about +5–8 % memory | `browser-plan-2026-11-15.md` |
-| **Release checks** | ✅ | browser-check, usability-check (personas; layout guard at laptop and phone width), phone-media-check (emulator; keyboard-up Home, the ＋ sheet, a held-⠿ move), check-references, `ci` | `decisions.md#toolchain` · `decisions.md` 2026-11-23 (late) |
+| **Release checks** | ✅ | browser-check, usability-check (personas; layout guard and menu guard at laptop and phone width), phone-media-check (emulator; keyboard-up Home, the ＋ sheet, a held-⠿ move), check-references, `ci` | `decisions.md#toolchain` · `decisions.md` 2026-11-23 (late) |
 | **Image → LaTeX** (a *dedicated* recogniser) | 📋 | a measured spike; no defensible phone path yet | `archive/ai-agents-plan-superseded-2026-09-02.md` · `outstanding.md` |
 
 **Forward work queue:** [outstanding.md](./outstanding.md). **Why anything is the way it is:**

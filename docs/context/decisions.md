@@ -17313,3 +17313,42 @@ add-on `get` and `update_body` any note; that would have let it read every note,
 `image/svg+xml` (`fm_core::ingest::sniff_svg`), so its copy downloaded instead of opening. A document
 that starts as HTML is now HTML (`tests/ingest.rs`).
 
+## 2026-11-29 (evening) — Settings beside the page; a menu opens beside its button, and a guard checks every one; Back heard on the browser's pages `#ui`
+
+**Context.** The owner: *"if I press on a setting it obfuscates the main open page behind"*, then
+*"fix it also on the phone"*; *"if I press something on the web (three dots) I expect something opens
+close and aligned to it, same for the other options, like always on apps"*; and *"we need to have
+this test whenever we add a button"*. Asked how Settings should open, the owner chose a side panel
+with the page visible.
+
+**Four questions.** `#ui`. Settings' rulings (2026-10-11: one category at a time, list beside its
+detail; 2026-11-24: one gear) say what it holds, not that it covers the page; this changes where it
+stands, nothing in it. **Permitted.** Nothing new ships but a check script (`ci/menu-guard.js`).
+
+**Decided.**
+1. **Settings stands beside the page, never over it.** No backdrop. A wide screen: docked at the
+   right, full height, the panel's width as before, the page readable and usable beside it, so a
+   change to the look is seen as it is made. A phone (46rem and narrower): a sheet over the lower
+   part of the screen, the page above it; ⌃ makes it the whole height, ⌄ brings it down; at least
+   24rem when the keyboard has taken the rest. Formicaria's browser keeps Settings as a tab of its
+   own (2026-11-18).
+2. **On the phone a web page moves aside, it does not vanish.** Android draws the page over the app,
+   so what the app puts over the page's box was hidden under it, and the page used to be hidden
+   whenever any menu or sheet was open. It now takes the largest part of its box that nothing lies
+   over: below ⋮'s menu, above Settings' sheet; hidden only when less than 120px is left. ⋮'s menu
+   opens under ⋮, lined up with its right edge.
+3. **A menu opens beside the button that opened it, lined up with it, and a guard checks every one.**
+   `ci/menu-guard.js` presses each visible button that says it opens something (`aria-haspopup`),
+   scrolled to first as a person would, and fails when nothing new shows, when what shows is more
+   than 24px from the button or lined up with none of its edges, or when it does not close again.
+   It runs wherever the layout guard runs: every screen `usability-check` walks (laptop and phone
+   widths) and every screen `phone-media-check` walks. So a button added where those walks go is
+   checked without anyone remembering to; a new screen must be walked to be covered. A button meant
+   to open something that takes the screen says `data-opens="screen"`, and that list is kept short.
+4. **Back is heard on formicaria's browser pages.** Found by the guard: the pages' menus and the
+   note's own entries go through `nav` (each open menu an entry, a step back when it closes), but
+   nothing told `nav` where the browser landed, so its copy drifted, and after ⋯ was opened and
+   closed a later close stepped back two entries, onto the page before. `Shell.svelte` now hands
+   every step to `nav.popped`, as `App.svelte` always has; a step that stays on the same address (a
+   menu's entry taken back) no longer closes the note beside.
+

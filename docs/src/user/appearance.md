@@ -15,6 +15,11 @@ travels with your notes.
 Answering any of them creates a theme called *My appearance* in your vault and switches to it. There
 is no save button: the change is written as you make it.
 
+**You see it as you change it.** Settings opens beside what you were looking at, never over it: on
+a wide screen it stands at the right and the page stays readable (and usable) beside it; on a phone
+it is a sheet over the lower part of the screen, the page above it, and its ⌃ button makes it taller
+(⌄ shorter again). A web page stays shown too.
+
 ## Reading width
 
 How wide a note's text runs on a computer, set in **Settings → Look → Reading width**:

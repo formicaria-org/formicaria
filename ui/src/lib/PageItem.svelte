@@ -53,21 +53,49 @@
   let shown = false;
   let at = '';
 
+  /** The part of the page's box that nothing the app put up lies over: the shell draws the page
+   *  above the app, so a menu or a sheet over the box would be hidden under it. **Beside a menu, not
+   *  gone** (2026-11-29; the owner: *"if I press something on the web (three dots) I expect something
+   *  opens close and aligned to it"*): with ⋮'s menu open under it, the page sits below the menu; with
+   *  a sheet over the lower part of the screen (Settings), above it. Hidden only when what is left is
+   *  too small to read. */
+  function uncovered(r: DOMRect): { top: number; height: number } | null {
+    const over = [
+      ...document.querySelectorAll<HTMLElement>('[role=dialog], [role=menu], [role=listbox]'),
+    ]
+      .map((e) => e.getBoundingClientRect())
+      .filter(
+        (o) =>
+          o.width > 1 &&
+          o.height > 1 &&
+          o.bottom > r.top &&
+          o.top < r.bottom &&
+          o.right > r.left &&
+          o.left < r.right,
+      );
+    if (!over.length) return { top: r.top, height: r.height };
+    const above = Math.min(...over.map((o) => o.top)) - r.top;
+    const below = r.bottom - Math.max(...over.map((o) => o.bottom));
+    const MIN = 120;
+    if (above >= below && above >= MIN) return { top: r.top, height: above - 4 };
+    if (below >= MIN) return { top: r.bottom - below + 4, height: below - 4 };
+    return null;
+  }
+
   function place() {
     if (!shell || !box || !pane.url) return;
     const r = box.getBoundingClientRect();
-    // Out of sight (display:none, or under a sheet or menu the app put up): the page goes too, since
-    // the shell draws it above the app.
-    const covered = !!document.querySelector('[role=dialog], [role=menu]');
-    if (r.width < 4 || r.height < 4 || covered) {
+    // Out of sight (display:none), or no room left beside what the app put up: the page goes too.
+    const room = r.width < 4 || r.height < 4 ? null : uncovered(r);
+    if (!room) {
       if (shown) shell.hide(pane.id);
       shown = false;
       at = '';
       return;
     }
-    const key = `${r.left}|${r.top}|${r.width}|${r.height}`;
+    const key = `${r.left}|${room.top}|${r.width}|${room.height}`;
     if (shown && key === at) return;
-    shell.show(pane.id, pane.url, r.left, r.top, r.width, r.height);
+    shell.show(pane.id, pane.url, r.left, room.top, r.width, room.height);
     shown = true;
     at = key;
   }
@@ -176,7 +204,7 @@
             onclick={() => (menuOpen = !menuOpen)}>⋮</button
           >
           {#if menuOpen}
-            <div class="menu" role="menu" aria-label="this page" use:popup>
+            <div class="menu" role="menu" aria-label="this page" use:popup={{ align: 'end' }}>
               <button type="button" role="menuitem" onclick={act(actions.save)}
                 >Save this page</button
               >

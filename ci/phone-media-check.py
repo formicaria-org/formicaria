@@ -30,6 +30,7 @@ import base64
 import functools
 import http.server
 import json
+import re
 import os
 import shutil
 import signal
@@ -964,10 +965,16 @@ HOME_JS = r"""
 })()"""
 
 
+MENU_GUARD = "(function () {\n" + (Path(__file__).parent / "menu-guard.js").read_text() + "\n})()"
+
+
 def guard(cdp, where: str) -> None:
-    """The layout guard (`ci/layout-guard.js`) on the phone's screen as it is."""
+    """The layout guard (`ci/layout-guard.js`) on the phone's screen as it is, then the menu guard
+    (`ci/menu-guard.js`, 2026-11-29): every button there that opens something opens it beside itself."""
     problems = cdp.evaluate(LAYOUT_GUARD) or []
     check(f"{where}: every control is on the screen and uncovered", not problems, "; ".join(problems[:6]))
+    menus = cdp.evaluate(MENU_GUARD) or []
+    check(f"{where}: every menu opens beside its button", not menus, "; ".join(menus[:6]))
 
 
 def home_on_the_phone(cdp) -> None:
@@ -1155,6 +1162,65 @@ def page_urls() -> list:
 SIGNED_IN_JS = "(() => ({ cookie: document.cookie, stored: localStorage.getItem('signin') }))()"
 
 
+def page_bounds() -> list:
+    """Where Android draws the web pages' own views, in screen pixels (`uiautomator dump`): each
+    WebView that is not the app's, as `[left, top, right, bottom]`."""
+    adb("shell", "uiautomator", "dump", "/sdcard/fm-ui.xml", check_rc=False)
+    xml = adb("shell", "cat", "/sdcard/fm-ui.xml", check_rc=False) or ""
+    out = []
+    for m in re.finditer(r'class="android\.webkit\.WebView"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml):
+        out.append([int(v) for v in m.groups()])
+    # The app's own views fill the screen (top at 0, all its height); the rest are pages.
+    tall = max((b[3] for b in out), default=0)
+    return [b for b in out if not (b[1] == 0 and b[3] >= tall * 0.95)]
+
+
+def beside_the_page(cdp) -> None:
+    """**A web page's ⋮ and Settings, beside the page** (2026-11-29; the owner: *"if I press something
+    on the web (three dots) I expect something opens close and aligned to it"* and *"if I press on a
+    setting it obfuscates the main open page behind … fix it also on the phone"*). With a page open:
+    ⋮ opens its menu under itself and the page moves below the menu, still shown; Settings is a sheet
+    over the lower part of the screen and the page stays shown above it."""
+    shown = page_bounds()
+    check("a page is shown on the phone before ⋮", bool(shown), str(shown))
+    if not tap(cdp, "button.more[aria-label=\"this page's options\"]"):
+        check("the page row's ⋮ can be tapped", False, "no ⋮")
+        return
+    time.sleep(1.5)
+    menu = cdp.evaluate("""(() => { const m = document.querySelector('[role=menu][aria-label="this page"]');
+        // The ⋮ a person sees: a hidden tab's row has one too.
+        const b = [...document.querySelectorAll('button.more')].find((x) => x.getBoundingClientRect().width > 0);
+        if (!m || !b) return null;
+        const r = m.getBoundingClientRect(), q = b.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, right: r.right, bTop: q.top, bBottom: q.bottom, bRight: q.right, dpr: devicePixelRatio }; })()""")
+    check("⋮'s menu opens right under ⋮, lined up with it",
+          bool(menu) and abs(menu["top"] - menu["bBottom"]) <= 24 and abs(menu["right"] - menu["bRight"]) <= 24, json.dumps(menu))
+    pages = page_bounds()
+    below = bool(menu) and bool(pages) and pages[0][1] >= int(menu["bottom"] * menu["dpr"]) - 8
+    check("with ⋮'s menu open the page stays shown, below the menu", below, f"page {pages}; menu {json.dumps(menu)}")
+    tap(cdp, "button.more[aria-label=\"this page's options\"]")
+    time.sleep(1)
+    closed = cdp.evaluate("!document.querySelector('[role=menu][aria-label=\"this page\"]')")
+    check("⋮ again closes its menu", bool(closed))
+    # Settings, from ≡: a sheet over the lower part, the page above it.
+    tap(cdp, "button.menu-btn[aria-label=\"formicaria's options\"]")
+    time.sleep(1)
+    tap(cdp, "[role=menu] button[role=menuitem]", "Settings")
+    time.sleep(2)
+    sheet = cdp.evaluate("""(() => { const p = document.querySelector('.settings-overlay.docked .panel');
+        if (!p) return null; const r = p.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, h: innerHeight, dpr: devicePixelRatio,
+                 backdrop: !!document.querySelector('.settings-backdrop') }; })()""")
+    check("Settings on the phone is a sheet over the lower part, no backdrop",
+          bool(sheet) and sheet["top"] > sheet["h"] * 0.2 and not sheet["backdrop"], json.dumps(sheet))
+    pages = page_bounds()
+    above = bool(sheet) and bool(pages) and pages[0][3] <= int(sheet["top"] * sheet["dpr"]) + 8 and pages[0][3] - pages[0][1] > 100
+    check("with Settings open the page stays shown, above the sheet", above, f"page {pages}; sheet {json.dumps(sheet)}")
+    guard(cdp, "Settings on the phone, over a web page")
+    tap(cdp, ".settings-overlay .x[aria-label=close]")
+    time.sleep(1)
+
+
 def fire_on_the_phone(cdp) -> None:
     """**🔥 on the phone** (2026-11-28, as DuckDuckGo's fire button): two pages open, each signed in
     (a cookie that lasts and stored data), one of them kept signed in. ≡ → 🔥 Forget web data, tapped
@@ -1174,6 +1240,7 @@ def fire_on_the_phone(cdp) -> None:
     check("🔥: two pages open on the phone, each signed in",
           all("signin=1" in (x or "") for x in signed.values()), json.dumps(signed))
     guard(cdp, "a web page on the phone, its row with ⋮ and 🔥")
+    beside_the_page(cdp)
     menu = True
     item = tap(cdp, "button.fire[aria-label='forget web data']")
     time.sleep(2)

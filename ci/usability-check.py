@@ -112,12 +112,37 @@ def content(m, script: str, wait_ms: int = 0):
 LAYOUT_GUARD = (Path(__file__).parent / "layout-guard.js").read_text()
 
 
+MENU_GUARD = (Path(__file__).parent / "menu-guard.js").read_text()
+
+
 def layout(m, who: str, where: str) -> list:
     """**The layout guard** (`ci/layout-guard.js`, 2026-11-23) on the screen as it is: every control
-    on the screen and uncovered, the line being typed visible. One check per screen it is run on."""
+    on the screen and uncovered, the line being typed visible. One check per screen it is run on.
+    Then **the menu guard** (`ci/menu-guard.js`, 2026-11-29): every button there that opens something
+    opens it beside itself, lined up with it, and closes it again. So a button added anywhere these
+    walks go is checked without anyone remembering to."""
     problems = content(m, LAYOUT_GUARD) or []
     check(who, f"{where}: every control is on the screen and uncovered", not problems, "; ".join(problems[:6]))
+    menus = menu_guard(m)
+    check(who, f"{where}: every menu opens beside its button", not menus, "; ".join(menus[:6]))
     return problems
+
+
+def menu_guard(m) -> list:
+    """`ci/menu-guard.js` in the page: it presses buttons and waits for what they open."""
+    m.cmd("WebDriver:SetTimeouts", {"script": 60000})
+    try:
+        r = m.cmd("WebDriver:ExecuteAsyncScript", {"args": [], "scriptTimeout": 60000, "script":
+                  "const done = arguments[arguments.length - 1]; (function () {" + MENU_GUARD + "})().then(done, (e) => done(['the menu guard failed: ' + e]));"})
+    except RuntimeError as e:
+        # The press left the page: a button that says it opens something beside it went elsewhere.
+        if "unloaded" not in str(e) and "discarded" not in str(e):
+            raise
+        time.sleep(3)
+        which = content(m, "try { const n = sessionStorage.getItem('fm-menu-guard'); sessionStorage.removeItem('fm-menu-guard'); return n; } catch (e) { return null; }")
+        return [f"“{which or 'a button'}”: pressing it left the page ({content(m, 'return location.pathname')})"]
+    v = r.get("value") if isinstance(r, dict) else r
+    return v or []
 
 
 def goto(m, url: str, settle: float = 4):
@@ -2324,7 +2349,8 @@ def researcher(ff: Path, work: Path) -> None:
         content(m, "const c = document.querySelector('.read .note-chip[data-place]'); if (c) c.click(); return !!c;", 500)
         arrived = wait_for(m, f"""const v = [...document.querySelectorAll('.read[data-note-id="{src}"]')][0];
                                  return v && CSS.highlights && CSS.highlights.has('fm-arrive') ? 'marked' : null""", 8)
-        check(who, "the source line opens the note at the words, marked", arrived == "marked", str(arrived))
+        check(who, "the source line opens the note at the words, marked", arrived == "marked",
+              f"{arrived} (at {content(m, 'return location.pathname')}, want {src}; chips {content(m, 'return document.querySelectorAll(\'.note-chip[data-place]\').length')})")
         # Recall: the highlight covered, a tap shows it, Good sets the next review.
         goto(m, f"{SERVER}/f/note/{src}", 5)
         content(m, "document.querySelector('button[aria-label=\"note options\"]').click(); return true;", 700)
@@ -2344,7 +2370,7 @@ def researcher(ff: Path, work: Path) -> None:
         props = (bc.post("/api/get", {"id": src}) or {}).get("props", {})
         check(who, "Good sets when the note comes back", bool(good) and bool(props.get("review")) and str(props.get("review_gap")) == "3",
               f"pressed {good}; said {said}; props {str(props)[:160]}")
-        check(who, "it says when", "Back for review on" in (said or ""), str(said))
+        check(who, "it says when", "Back for review on" in (said or ""), f"{said} (at {content(m, 'return location.pathname')})")
         m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
     except Exception as e:  # noqa: BLE001
         check(who, "the browser still open", False, repr(e)[:200])
