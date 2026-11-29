@@ -3,7 +3,7 @@
   import { appToday, clockText, dayOfInstant } from './appTime';
   import { arrivals, leftNote, startingToEdit } from './keepLevel.svelte';
   import { SAVE_NOW } from './updater.svelte';
-  import { fromNote } from './piece';
+  import { fromNote, quoteOf } from './piece';
   import {
     inbox as bridgeInbox,
     appended as appendedText,
@@ -28,6 +28,7 @@
     openExternal,
     ingestFile,
     search,
+    highlights,
     recent,
     reply as ipcReply,
     thread as ipcThread,
@@ -55,9 +56,29 @@
   import {
     deleteUndoable,
     forgetCreated,
+    record,
     recordTextEdit,
+    setPropertiesUndoable,
     setPropertyUndoable,
   } from './undo.svelte';
+  import { gapOf, reviewProps, takeRecall, type Grade } from './review';
+  import {
+    countShown,
+    shownText,
+    sourceRange,
+    spans as highlightSpans,
+    unwrap,
+    wrap,
+  } from './highlight';
+  import {
+    ARRIVAL_EVENT,
+    expectArrival,
+    findQuote,
+    fragmentQuote,
+    parsePlace,
+    showArrival,
+    takeArrival,
+  } from './place';
   import { parseStamp, toStamp } from './stamp';
   import LiveEditor from './editor/LiveEditor.svelte';
   import type { EditorHandle } from './editor/handle';
@@ -84,11 +105,12 @@
   import HistoryPanel from './HistoryPanel.svelte';
   import { onHome, pinToHome, unpinFromHome } from './home';
   import VaultBadge from './VaultBadge.svelte';
+  import ManualLink from './ManualLink.svelte';
   import EditedBy from './EditedBy.svelte';
   import { lastEditFor } from './activity.svelte';
   import Whiteboard from './Whiteboard.svelte';
   import ProposalReview from './ProposalReview.svelte';
-  import type { NoteDetail, ObjectMeta, ThreadMessage } from './types';
+  import type { Highlight, NoteDetail, ObjectMeta, ThreadMessage } from './types';
 
   let {
     id,
@@ -314,6 +336,10 @@
     // `//` opens the menu in embed mode — a tap inserts an inline embed instead of a chip link, so
     // embedding needs no Shift key (the phone has none handy). `/` stays link mode.
     embed: boolean;
+    // `((` opens it on highlights instead of notes (`decisions.md` 2026-11-29): `marks` are the
+    // ones that match what is typed, from `allMarks`, fetched once when `((` is typed.
+    mode: 'notes' | 'highlights';
+    marks: Highlight[];
   };
   let slash = $state<SlashState>({
     open: false,
@@ -322,7 +348,14 @@
     results: [],
     active: 0,
     embed: false,
+    mode: 'notes',
+    marks: [],
   });
+  /** Every highlight `((` can offer, fetched when `((` is typed and kept until the menu closes. */
+  let allMarks = $state.raw<Highlight[] | null>(null);
+  let marksAsked: Promise<Highlight[]> | null = null;
+  const slashCount = () =>
+    slash.mode === 'highlights' ? slash.marks.length : slash.results.length;
   let slashTimer: ReturnType<typeof setTimeout> | undefined;
   // The pane's root, so a global key (Ctrl+S) can tell whether *this* pane in the
   // trail is the one being typed in.
@@ -593,9 +626,35 @@
           drawn = key;
           if (top !== undefined && scroller) scroller.scrollTop = top;
           enableReadWidgets();
+          arrive();
+          // Opened from Home's *To review*: in Recall. Drawn again while in Recall: covered again.
+          if (note && takeRecall(note.id)) enterRecall();
+          else if (recall) prepareRecall();
         })
         .catch((e) => (error = String(e)));
     }
+  });
+
+  /** Words a followed link is waiting to show in this note (`place.ts`): shown in the middle of
+   *  the view and marked a moment, or, when they are no longer here, said. */
+  function arrive() {
+    if (!note || !content || editing) return;
+    const q = takeArrival(note.id);
+    if (!q) return;
+    const r = findQuote(content, q);
+    if (r) return showArrival(r);
+    notice = 'These words are no longer in this note.';
+    setTimeout(() => {
+      if (notice === 'These words are no longer in this note.') notice = null;
+    }, 6000);
+  }
+  // A link to a place in the note already on screen: no new drawing, so take the words now.
+  $effect(() => {
+    const on = (e: Event) => {
+      if (drawn && note && (e as CustomEvent<string>).detail === note.id) arrive();
+    };
+    addEventListener(ARRIVAL_EVENT, on);
+    return () => removeEventListener(ARRIVAL_EVENT, on);
   });
 
   /** The element that scrolls the read view: itself, or the nearest ancestor that scrolls. */
@@ -652,6 +711,13 @@
   // render.ts, so binding per-element would mean re-binding on every render.
   function onReadClick(e: MouseEvent) {
     const el = e.target as HTMLElement | null;
+    // In Recall a tap shows what it covers, and never edits.
+    if (recall) {
+      const c = el?.closest<HTMLElement>(COVER);
+      if (c && content?.contains(c) && !c.closest('.note-embed')) show(c);
+      e.preventDefault();
+      return;
+    }
     const box = el?.closest<HTMLInputElement>('input[type="checkbox"]');
     if (box && !box.closest('.note-embed')) {
       // We drive `checked` from the source we patch, not the browser's default toggle.
@@ -668,6 +734,9 @@
     const chip = el?.closest<HTMLElement>('.note-chip');
     const target = chip?.dataset.noteId;
     if (target) {
+      // A quote's source line: the note opens at the quoted words (`place.ts`).
+      const q = chip?.dataset.place ? fragmentQuote(chip.dataset.place) : null;
+      if (q) expectArrival(target, q);
       onnavigate?.(target);
       return;
     }
@@ -677,6 +746,17 @@
       e.preventDefault();
       openManual(manual.dataset.manualPage, manual.dataset.manualSection);
       return;
+    }
+    // **A highlight has its own meaning** (`decisions.md` 2026-11-29): a tap offers to remove it,
+    // or to edit there, the way a checkbox or a callout badge is not "edit this" either.
+    const mark = el?.closest<HTMLElement>('mark');
+    if (mark && !mark.closest('.note-embed') && content?.contains(mark)) {
+      const sel = window.getSelection();
+      if (!(sel && !sel.isCollapsed)) {
+        e.preventDefault();
+        markPick = { el: mark, x: e.clientX, y: e.clientY };
+        return;
+      }
     }
     const cell = el?.closest<HTMLTableCellElement>('td, th');
     if (cell && !cell.closest('.note-embed')) {
@@ -953,6 +1033,205 @@
       }
     }
   }
+
+  // ---- Recall and review (`review.ts`; `decisions.md` 2026-11-29) ----
+  //
+  // ⋯ → Recall draws the note with what was highlighted covered, and the answer of each
+  // `question :: answer` line too; a tap shows one. It changes how the note is drawn, never its text:
+  // in Recall a click shows, it never edits, and Back leaves (a layer, like the menus). Done asks how
+  // it went, and Again · Good · Easy set when the note comes back (`review`, `review_gap`).
+
+  let recall = $state(false);
+  let grading = $state(false);
+  /** How many things are covered, and how many are still hidden. */
+  let covers = $state({ all: 0, hidden: 0 });
+
+  const COVER = 'mark, .recall-answer';
+  const ownCovers = () =>
+    content
+      ? [...content.querySelectorAll<HTMLElement>(COVER)].filter((c) => !c.closest('.note-embed'))
+      : [];
+
+  /** Wrap the answer of each `question :: answer` paragraph or list item, and make every cover
+   *  something a tap or a key can show. Elements made with `createElement`, never markup. */
+  function prepareRecall() {
+    if (!content) return;
+    for (const block of content.querySelectorAll<HTMLElement>('p, li')) {
+      if (block.closest('.note-embed') || block.querySelector('.recall-answer')) continue;
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      for (let t = walker.nextNode() as Text | null; t; t = walker.nextNode() as Text | null) {
+        if (t.parentElement?.closest('li') !== block.closest('li') && block.tagName === 'LI') break;
+        const at = t.data.indexOf(' :: ');
+        if (at === -1) continue;
+        const tail = t.splitText(at + 4);
+        const span = document.createElement('span');
+        span.className = 'recall-answer';
+        // The answer: the rest of this text and whatever follows it in the same parent, up to a
+        // nested list (whose items are their own questions).
+        const parent = tail.parentNode!;
+        parent.insertBefore(span, tail);
+        for (let n: ChildNode | null = tail; n;) {
+          const nx: ChildNode | null = n.nextSibling;
+          if (n instanceof HTMLElement && /^(UL|OL)$/.test(n.tagName)) break;
+          span.appendChild(n);
+          n = nx;
+        }
+        break;
+      }
+    }
+    for (const c of ownCovers()) {
+      c.tabIndex = 0;
+      c.setAttribute('role', 'button');
+      if (!c.classList.contains('shown')) c.setAttribute('aria-label', 'hidden, tap to show');
+    }
+    count();
+  }
+  function count() {
+    const all = ownCovers();
+    covers = { all: all.length, hidden: all.filter((c) => !c.classList.contains('shown')).length };
+  }
+  function show(c: HTMLElement) {
+    c.classList.add('shown');
+    c.removeAttribute('aria-label');
+    count();
+  }
+  function enterRecall() {
+    if (!note || editing) return;
+    recall = true;
+    grading = false;
+    void tick().then(prepareRecall);
+  }
+  /** Leave Recall: the covers go and the note reads as written again. */
+  function leaveRecall() {
+    recall = false;
+    grading = false;
+    for (const c of ownCovers()) {
+      c.classList.remove('shown');
+      c.removeAttribute('tabindex');
+      c.removeAttribute('role');
+      c.removeAttribute('aria-label');
+      if (c.classList.contains('recall-answer')) c.replaceWith(...c.childNodes);
+    }
+  }
+  const showNext = () => {
+    const c = ownCovers().find((x) => !x.classList.contains('shown'));
+    if (c) {
+      show(c);
+      c.scrollIntoView?.({ block: 'nearest' });
+    }
+  };
+  const showAll = () => ownCovers().forEach(show);
+
+  /** How it went sets when the note comes back. `null`: not now — nothing is written. */
+  async function gradeRecall(g: Grade | null) {
+    const n = note;
+    leaveRecall();
+    if (!g || !n) return;
+    const props = reviewProps(gapOf(n.props?.review_gap), g, appToday());
+    try {
+      await setPropertiesUndoable(n.id, props, `review of “${noteName(n) ?? 'a note'}”`);
+      if (note?.id === n.id) note = { ...note, props: { ...note.props, ...props } };
+      notice = `Back for review on ${props.review}.`;
+      setTimeout(() => {
+        if (notice === `Back for review on ${props.review}.`) notice = null;
+      }, 6000);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  // ---- Highlights (`highlight.ts`; `decisions.md` 2026-11-29) ----
+  //
+  // A selection in the read view is highlighted from the selection's own button (`SelectionBring`),
+  // which hands the range to this pane (`fm-highlight` on the read view): only the pane knows its
+  // text and how to save it. The write goes through the same queue as a checkbox tap, and onto the
+  // undo stack, so Undo (the toast's, Ctrl+Z, the ↶ menu) takes it back.
+
+  /** The tapped highlight, for its small menu: Remove highlight · Edit here. */
+  let markPick = $state<{ el: HTMLElement; x: number; y: number } | null>(null);
+
+  /** Put `to` in place of `from` as the note's text: through this pane when it shows the note, or
+   *  through the server's lost-update guard when it has moved on. */
+  async function replaceBody(id: string, from: string, to: string) {
+    if (note?.id === id && !editing) {
+      if (draft !== from) throw new Error('This note has changed since; nothing was undone.');
+      draft = to;
+      await saveTask();
+      return;
+    }
+    const n = await getNote(id);
+    if (!n) throw new Error('that note no longer exists');
+    if (n.body !== from) throw new Error('This note has changed since; nothing was undone.');
+    await updateBody(id, to, n.version);
+  }
+
+  /** Save a highlight change made to the text, as one undoable step. */
+  async function saveHighlight(next: string, label: string) {
+    if (!note) return;
+    const id = note.id;
+    const before = draft;
+    draft = next;
+    await saveTask();
+    if (note?.id !== id || note.body !== next) return;
+    record({
+      label: `${label} in “${noteName(note) ?? 'a note'}”`,
+      undo: () => replaceBody(id, next, before),
+      redo: () => replaceBody(id, before, next),
+    });
+  }
+
+  /** Highlight what is selected in the read view. Answers what to tell the person. */
+  async function highlightSelection(range: Range): Promise<{ ok: boolean; text: string }> {
+    if (!note || editing || !content || !content.contains(range.commonAncestorContainer))
+      return { ok: false, text: 'Select words in the note to highlight them.' };
+    const selected = range.toString();
+    const before = shownText(content, { node: range.startContainer, offset: range.startOffset });
+    const r = sourceRange(
+      draft,
+      selected,
+      countShown(before, selected),
+      countShown(shownText(content), selected),
+    );
+    const next = r && wrap(draft, r.from, r.to);
+    if (!next)
+      return { ok: false, text: 'Couldn’t place a highlight here; edit the note to mark it.' };
+    await saveHighlight(next, 'a highlight');
+    getSelection()?.removeAllRanges();
+    return { ok: true, text: 'Highlighted' };
+  }
+
+  /** Take the tapped highlight's marks away. */
+  async function removeMark(el: HTMLElement) {
+    markPick = null;
+    if (!content) return;
+    const marks = [...content.querySelectorAll<HTMLElement>('mark')].filter(
+      (m) => !m.closest('.note-embed'),
+    );
+    const idx = marks.indexOf(el);
+    // Bail rather than unmark the wrong one if the counts disagree (as `toggleTask` does).
+    if (idx < 0 || marks.length !== highlightSpans(draft).length) {
+      notice = 'Couldn’t tell which highlight this is; edit the note to remove it.';
+      return;
+    }
+    const next = unwrap(draft, idx);
+    if (next !== null) await saveHighlight(next, 'removed a highlight');
+  }
+
+  // The read view takes a highlight from the selection's button (`SelectionBring`).
+  $effect(() => {
+    const el = content;
+    if (!el) return;
+    const on = (e: Event) => {
+      const d = (
+        e as CustomEvent<{ range: Range; reply: (r: { ok: boolean; text: string }) => void }>
+      ).detail;
+      void highlightSelection(d.range).then(d.reply, (err) =>
+        d.reply({ ok: false, text: String(err) }),
+      );
+    };
+    el.addEventListener('fm-highlight', on);
+    return () => el.removeEventListener('fm-highlight', on);
+  });
 
   // ---- Formatting toolbar ----
   //
@@ -2193,6 +2472,11 @@
   /// (an attachment, an address of a kind this does not know) is left alone here: the reading
   /// view is where those are opened.
   function followLink(href: string) {
+    const place = parsePlace(href);
+    if (place) {
+      if (place.quote) expectArrival(place.id, place.quote);
+      return void onnavigate?.(place.id);
+    }
     const other = /^note:([0-9A-Za-z]+)/.exec(href);
     if (other) return void onnavigate?.(other[1]);
     if (/^(https?:|mailto:)/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
@@ -2486,6 +2770,16 @@
     () => (calloutPick = null),
   );
   menu(
+    'recall',
+    () => recall,
+    () => leaveRecall(),
+  );
+  menu(
+    'mark',
+    () => markPick !== null,
+    () => (markPick = null),
+  );
+  menu(
     'cell',
     () => cellEdit !== null,
     () => (cellEdit = null),
@@ -2703,21 +2997,29 @@
         return;
       }
     }
-    if (!slash.open || !slash.results.length) return;
+    if (slash.open && e.key === 'Escape') {
+      e.preventDefault();
+      closeSlash();
+      return;
+    }
+    const count = slashCount();
+    if (!slash.open || !count) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      slash = { ...slash, active: (slash.active + 1) % slash.results.length };
+      slash = { ...slash, active: (slash.active + 1) % count };
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       slash = {
         ...slash,
-        active: (slash.active - 1 + slash.results.length) % slash.results.length,
+        active: (slash.active - 1 + count) % count,
       };
     } else if (e.key === 'Enter') {
       // Enter inserts a chip link; Shift+Enter inserts an inline embed. preventDefault stops the
       // textarea's own newline — but only while the menu is open (we returned early otherwise).
+      // With `((`, Enter puts the highlight in as a quote.
       e.preventDefault();
-      chooseSlash(slash.results[slash.active], e.shiftKey);
+      if (slash.mode === 'highlights') void chooseMark(slash.marks[slash.active]);
+      else chooseSlash(slash.results[slash.active], e.shiftKey);
     } else if (e.key === 'Escape') {
       e.preventDefault();
       closeSlash();
@@ -2734,6 +3036,19 @@
     // thinking by anyone who used it. On the same line, after a `[[` not yet closed; the name may hold
     // spaces, as titles do. The same finder and the same link as `/`.
     const line = draft.slice(draft.lastIndexOf('\n', caret - 1) + 1, caret);
+    // **`((` finds a highlight** (`decisions.md` 2026-11-29): the same finder, on what was
+    // highlighted while reading; Enter puts it in as a quote with a link back to its place.
+    const paren = line.lastIndexOf('((');
+    if (paren !== -1 && !line.slice(paren).includes('))')) {
+      const from = caret - line.length + paren;
+      const query = line.slice(paren + 2);
+      if (query.length <= 80) {
+        slash = { ...slash, open: true, from, query, active: 0, embed: false, mode: 'highlights' };
+        void filterMarks();
+        return;
+      }
+    }
+    if (slash.mode === 'highlights') slash = { ...slash, mode: 'notes', marks: [] };
     const open = line.lastIndexOf('[[');
     if (open !== -1 && !line.slice(open).includes(']]')) {
       const from = caret - line.length + open;
@@ -2793,7 +3108,64 @@
     }
   }
   function closeSlash() {
-    if (slash.open) slash = { ...slash, open: false, results: [] };
+    if (slash.open) slash = { ...slash, open: false, results: [], marks: [], mode: 'notes' };
+    allMarks = null;
+    marksAsked = null;
+  }
+
+  /** The notes whose read view is on screen beside this one: their highlights come first. */
+  function notesBeside(): string[] {
+    return [...document.querySelectorAll<HTMLElement>('.read[data-note-id]')]
+      .map((el) => el.dataset.noteId ?? '')
+      .filter((n) => n && n !== id);
+  }
+
+  /** The highlights matching what follows `((`: every word typed, in the words or the note's name. */
+  async function filterMarks() {
+    if (!allMarks) {
+      // Once per `((`: keystrokes arriving while it is asked wait for the same answer.
+      marksAsked ??= highlights(notesBeside(), 200).then(
+        (all) => all.filter((h) => h.note !== id),
+        () => [],
+      );
+      const got = await marksAsked;
+      if (!slash.open) return;
+      allMarks = got;
+    }
+    if (slash.mode !== 'highlights') return;
+    const words = slash.query.toLowerCase().split(/\s+/).filter(Boolean);
+    const marks = allMarks
+      .filter((h) => {
+        const hay = `${h.text} ${h.title}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      })
+      .slice(0, 8);
+    slash = { ...slash, marks, active: Math.min(slash.active, Math.max(0, marks.length - 1)) };
+  }
+
+  /** Put the chosen highlight in as a quote with its source line, on lines of its own, in place of
+   *  the `((…` typed. */
+  async function chooseMark(h: Highlight | undefined) {
+    const el = editorEl;
+    if (!el || !h) return;
+    const caret = el.selection().from;
+    const block = quoteOf(h, appToday());
+    let before = draft.slice(0, slash.from);
+    let after = draft.slice(caret);
+    if (after.startsWith('))')) after = after.slice(2);
+    // On lines of its own: a blank line before and after, unless the text already has one.
+    const lead =
+      before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+    const trail =
+      after === '' ? '\n' : after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+    before += lead;
+    draft = before + block + trail + after;
+    closeSlash();
+    onInput();
+    await tick();
+    // The caret goes on past the quote, where writing goes on.
+    el.select(Math.min(before.length + block.length + trail.length, draft.length));
+    el.focus();
   }
   // Inserts an inline embed when the menu is in embed mode (`//`) OR when forced (Shift+Enter /
   // Shift-click); otherwise a chip link. The `//` path is the one that works with a tap alone.
@@ -3069,6 +3441,16 @@
                     optionsOpen = false;
                     openExternal(note!.assets[0]).catch((e) => (error = String(e)));
                   }}>Open externally</button
+                >
+              {/if}
+              <!-- **Recall** (`decisions.md` 2026-11-29): the note drawn with its highlights covered. -->
+              {#if !editing && !isBoard && !isDiscussion}
+                <button
+                  class="opt"
+                  onclick={() => {
+                    optionsOpen = false;
+                    enterRecall();
+                  }}>Recall</button
                 >
               {/if}
               <!-- **Moving content, both ways** (`decisions.md` 2026-11-16, *one library of notes*): in
@@ -3518,7 +3900,44 @@
           undoLabel={`typing in “${noteName(note) ?? 'a note'}”`}
         />
         {#if adding}<span class="adding">Adding…</span>{/if}
-        {#if slash.open && slash.results.length}
+        {#if slash.open && slash.mode === 'highlights'}
+          <!-- `((`: highlights, to quote (`decisions.md` 2026-11-29). The same menu as `/` and `[[`. -->
+          <ul
+            class="slash-menu"
+            class:fixed-pos={coarsePointer}
+            role="listbox"
+            aria-label="quote a highlight"
+            use:popup={{ anchor: slashBox }}
+            use:clickOutside={closeSlash}
+            onpointerdown={(e) => {
+              if (e.pointerType === 'mouse') e.preventDefault();
+            }}
+          >
+            {#each slash.marks as h, i (`${h.note}:${h.text}:${i}`)}
+              <!-- svelte-ignore a11y_click_events_have_key_events -->
+              <li
+                role="option"
+                aria-selected={i === slash.active}
+                class:active={i === slash.active}
+                onclick={() => void chooseMark(h)}
+              >
+                <span class="slash-mark"
+                  >{h.text.length > 90 ? `${h.text.slice(0, 89)}…` : h.text}</span
+                >
+                <span class="slash-from">{h.title}</span>
+              </li>
+            {/each}
+            <li class="slash-hint says" aria-live="polite">
+              {#if allMarks && !allMarks.length}
+                No highlights yet: select words while reading, then Highlight.
+              {:else if !slash.marks.length}
+                No highlight has these words.
+              {:else}
+                <kbd>↵</kbd> quote it, with a link back
+              {/if}
+            </li>
+          </ul>
+        {:else if slash.open && slash.results.length}
           <ul
             class="slash-menu"
             class:embedding={slash.embed}
@@ -3619,17 +4038,53 @@
       <div
         class="read"
         bind:this={content}
+        data-highlights={isBoard || isDiscussion || recall ? undefined : ''}
+        data-note-id={note?.id}
+        class:recall
         tabindex="0"
         onclick={onReadClick}
         onkeydown={(e) => {
+          if (recall) {
+            const c = (e.target as HTMLElement).closest?.<HTMLElement>(COVER);
+            if (c && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              show(c);
+            }
+            return;
+          }
           // Only when the view itself has focus — never when a chip inside it does.
           if (e.key === 'Enter' && e.target === content) {
             e.preventDefault();
             void openEditor();
           }
         }}
-        title="Click to edit"
+        title={recall ? undefined : 'Click to edit'}
       ></div>
+      {#if recall}
+        <!-- Recall's own line, at the foot of the view (inside the phone's usable area). -->
+        <div class="recall-bar" role="toolbar" aria-label="recall">
+          {#if grading}
+            <span class="recall-say">How did it go?</span>
+            <button type="button" onclick={() => void gradeRecall('again')}>Again</button>
+            <button type="button" onclick={() => void gradeRecall('good')}>Good</button>
+            <button type="button" onclick={() => void gradeRecall('easy')}>Easy</button>
+            <button type="button" class="quiet" onclick={() => void gradeRecall(null)}
+              >Not now</button
+            >
+          {:else if covers.all === 0}
+            <span class="recall-say"
+              >Nothing to recall yet: highlight words, or write a line as question :: answer.</span
+            >
+            <ManualLink page="user/highlights-and-review.html" section="recall-and-review" />
+            <button type="button" onclick={leaveRecall}>Done</button>
+          {:else}
+            <span class="recall-say">{covers.hidden} of {covers.all} hidden</span>
+            <button type="button" onclick={showNext} disabled={!covers.hidden}>One by one</button>
+            <button type="button" onclick={showAll} disabled={!covers.hidden}>Show all</button>
+            <button type="button" class="main" onclick={() => (grading = true)}>Done</button>
+          {/if}
+        </div>
+      {/if}
     {/if}
 
     <!-- Discussion. Inside the note's own pane rather than a pane of its own: a discussion
@@ -3852,6 +4307,33 @@
           >
         </li>
       {/each}
+    </ul>
+  {/if}
+  {#if markPick}
+    {@const at = markPick}
+    <!-- Tap a highlight: remove it, or edit there (`decisions.md` 2026-11-29). -->
+    <ul
+      class="callout-picker mark-picker"
+      role="menu"
+      aria-label="highlight"
+      use:popup={{ anchor: at.el }}
+      use:clickOutside={() => (markPick = null)}
+    >
+      <li>
+        <button type="button" role="menuitem" onclick={() => void removeMark(at.el)}
+          >Remove highlight</button
+        >
+      </li>
+      <li>
+        <button
+          type="button"
+          role="menuitem"
+          onclick={() => {
+            markPick = null;
+            void openEditor(offsetAtPoint(at.x, at.y));
+          }}>Edit here</button
+        >
+      </li>
     </ul>
   {/if}
   {#if editing && coarsePointer && !isBoard && !isDiscussion}
@@ -4792,6 +5274,82 @@
     border-radius: var(--radius-md);
     box-shadow: var(--shadow-md);
   }
+  /* Recall: a cover in the theme's own surface colour, the words beneath invisible until shown. */
+  .read.recall :global(:is(mark, .recall-answer):not(.shown)) {
+    color: transparent;
+    background: var(--surface-hover);
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px var(--border);
+    cursor: pointer;
+    user-select: none;
+  }
+  .read.recall :global(:is(mark, .recall-answer):not(.shown) *) {
+    color: transparent;
+    visibility: hidden;
+  }
+  .read.recall :global(.recall-answer.shown) {
+    background: var(--accent-subtle);
+    border-radius: 3px;
+  }
+  .read.recall {
+    cursor: default;
+  }
+  .recall-bar {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    margin-top: var(--space-3);
+    background: var(--surface-elevated);
+    border-top: 1px solid var(--border);
+    color: var(--text);
+    z-index: 5;
+  }
+  .recall-say {
+    flex: 1 1 12rem;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+  .recall-bar button {
+    min-height: 2.25rem;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+  }
+  .recall-bar button.main {
+    background: var(--accent);
+    color: var(--accent-contrast);
+    border-color: var(--accent);
+  }
+  .recall-bar button.quiet {
+    border-color: transparent;
+    color: var(--text-muted);
+  }
+  .recall-bar button:disabled {
+    opacity: 0.55;
+  }
+  .mark-picker button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    min-height: 2.25rem;
+    padding: var(--space-1) var(--space-2);
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font: inherit;
+  }
+  .mark-picker button:hover,
+  .mark-picker button:focus-visible {
+    background: var(--surface-hover);
+  }
   .callout-opt {
     display: block;
     width: 100%;
@@ -4853,6 +5411,24 @@
   .slash-title {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* `((`: the highlight's words, then the note they are in (muted, text-legible: 4.5:1). */
+  .slash-mark {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .slash-from {
+    flex: none;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+  .slash-hint.says {
+    color: var(--text-muted);
   }
   /* A non-interactive footer teaching the one modifier: Enter links, Shift+Enter embeds. */
   .slash-hint {

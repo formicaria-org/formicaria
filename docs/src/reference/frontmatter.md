@@ -24,6 +24,8 @@ set by hand.
 | `code`    | list of strings     | code references (repo + commit).                    |
 | `created` | datetime (RFC 3339) | set once, on creation.                              |
 | `updated` | datetime (RFC 3339) | bumped on every edit.                               |
+| `review`  | day (optional)      | when the note comes back for [review](../user/highlights-and-review.md#recall-and-review); set by Again · Good · Easy after Recall. Not a deadline: never overdue, not in the Agenda. |
+| `review_gap` | days, as text (optional) | the gap the last review chose; the next one doubles or triples it. |
 | `thread_of`| `note:<ULID>`      | **reserved.** Marks this note as a message in another note's [discussion](../user/notes.md#discussion). A note carrying it is hidden from Board/Agenda/Timeline and is not offered as a link target — so it is **not** groupable like a custom key. Set by *Reply*, not by hand or `set_property`. |
 | `reply_to` | `note:<ULID>`      | **reserved.** The message (or note) this one answers, for indentation only. Same handling as `thread_of`. |
 | `proposes` | `branch:<name>`    | **reserved.** Marks this note as a [proposal](../user/collaboration.md#proposals) of a git branch. Like a message, a note carrying it is hidden from Board/Agenda/Timeline and gathered by the Collaboration view instead. See *Proposal semantics* below. |

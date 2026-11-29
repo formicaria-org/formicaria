@@ -53,6 +53,7 @@
   import { webTarget } from '../lib/features';
   import { searchUrl } from '../lib/privacy.svelte';
   import JournalEntry from './JournalEntry.svelte';
+  import { expectRecall } from '../lib/review';
   import { popup } from '../lib/popup';
   import { KEYBOARD_EVENT } from '../lib/keyboard';
 
@@ -128,9 +129,16 @@
   }
   /** A year of each section's notes, by when they were made: for heatmaps only. */
   let year = $state<SectionSummary[]>([]);
+  /** Notes whose review day has come (`reviews`), for *To review*. */
+  let toReview = $state<ObjectMeta[]>([]);
+  /** Open a note to review: in Recall (`review.ts`). */
+  function openReview(id: string) {
+    expectRecall(id);
+    onopen(id);
+  }
 
   /** The cards shown: the person's, or the generated ones while nothing is set up. */
-  const cards = $derived(doc.cards.length ? doc.cards : generated(summary));
+  const cards = $derived(doc.cards.length ? doc.cards : generated(summary, toReview.length > 0));
   const set = $derived(doc.cards.length > 0);
   const placed = $derived(layout(cards, narrow));
   /** The wide grid's boxes, with what is being moved or resized where it would go. */
@@ -144,7 +152,7 @@
   let readGen = 0;
   async function read() {
     const gen = ++readGen;
-    const [s, r, a, p, v, h, alive] = await Promise.all([
+    const [s, r, a, p, v, h, alive, rv] = await Promise.all([
       ipc.sectionSummary(hiddenVaults()).catch(() => []),
       ipc.recent().catch(() => []),
       ipc.getAgenda().catch(() => []),
@@ -152,6 +160,7 @@
       ipc.listViews().catch(() => []),
       readHome(),
       ipc.alive().catch(() => null),
+      ipc.reviews(appToday()).catch(() => [] as ObjectMeta[]),
     ]);
     if (gen !== readGen) return;
     // The vaults chosen not to see leave Home too (the rail's vault chooser).
@@ -160,6 +169,7 @@
     recent = r.filter(seen);
     agenda = a.filter(seen);
     pinned = p.filter(seen);
+    toReview = rv.filter(seen);
     views = v.filter((x) => !x.error);
     paired = !!alive && 'devices' in alive && (alive.devices ?? 0) > 0;
     home = h ? { id: h.id, version: h.version } : null;
@@ -246,7 +256,9 @@
   }
   /** The cards as they stand, made the person's own on the first edit. */
   const own = (): Card[] =>
-    (doc.cards.length ? doc.cards : generated(summary)).map((c) => ({ ...c }));
+    (doc.cards.length ? doc.cards : generated(summary, toReview.length > 0)).map((c) => ({
+      ...c,
+    }));
   /** **A card changed on the phone is wanted on the phone** (2026-11-23: a board set to *summary*
    *  on the phone stayed off it, unticked). Unless the change is that very tick. */
   const change = (i: number, patch: Partial<Card>) => {
@@ -724,6 +736,8 @@
       >
     {:else if c.ref === 'justin'}
       <b>{justIn.length}</b><span>came in this week</span>
+    {:else if c.ref === 'review'}
+      <b>{toReview.length}</b><span>to review today</span>
     {:else if fam === 'note'}<b class="link-name">{c.label || notes[c.ref]?.title || 'A note'}</b>
     {:else if fam === 'section'}<b class="link-name">{labelOf(c, sections)}</b><span
         >{count(arg)} notes</span
@@ -1027,6 +1041,8 @@
               >
             {:else if c.ref === 'justin'}
               <b>{justIn.length}</b><span>came in this week</span>
+            {:else if c.ref === 'review'}
+              <b>{toReview.length}</b><span>to review today</span>
             {/if}
           </button>
           {@render more(c)}
@@ -1137,6 +1153,20 @@
                   {/each}
                 </ul>
               {:else}<p class="muted">Pages, songs and meetings you bring in show here.</p>{/if}
+            {:else if c.ref === 'review'}
+              {#if toReview.length}
+                <ul class="mini">
+                  {#each toReview.slice(0, full ? 30 : 6) as n (n.id)}
+                    <li>
+                      <button type="button" class="link" onclick={() => openReview(n.id)}
+                        >{title(n)}</button
+                      >
+                    </li>
+                  {/each}
+                </ul>
+              {:else}<p class="muted">
+                  Nothing to review today. ⋯ → Recall on a note, then Good, brings it back here.
+                </p>{/if}
             {:else if c.ref === 'continue'}
               {#if carryOn}
                 <button

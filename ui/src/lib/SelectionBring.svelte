@@ -10,6 +10,8 @@
   import { fromNote } from './piece';
   import { appToday, clockText } from './appTime';
   import { lastNote } from './lastNote';
+  import { undo as undoLast } from './undo.svelte';
+  import { describe as describeKey, load as loadKeys, matches } from './keys';
 
   let {
     source,
@@ -24,6 +26,10 @@
   let q = $state('');
   let hits = $state<{ id: string; title: string }[]>([]);
   let said = $state('');
+  /** The note's read view the selection is in, when a highlight can be made there. */
+  let markable = $state<HTMLElement | null>(null);
+  /** The last highlight made from here can be undone from the line that says so. */
+  let canUndo = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const skip = (n: Node | null) => {
@@ -38,9 +44,11 @@
     const t = sel && !sel.isCollapsed ? sel.toString().trim() : '';
     if (!t || skip(sel!.anchorNode)) {
       at = null;
+      markable = null;
       return;
     }
     const r = sel!.getRangeAt(sel!.rangeCount - 1);
+    markable = readViewOf(r);
     const rects = r.getClientRects();
     const last = rects[rects.length - 1] ?? r.getBoundingClientRect();
     text = t;
@@ -49,6 +57,43 @@
       y: Math.min(Math.max(4, last.bottom + 6), innerHeight - 40),
     };
   }
+  /** A note's read view that holds the whole selection, outside any embedded note: the place a
+   *  highlight can be made (`decisions.md` 2026-11-29). */
+  function readViewOf(r: Range): HTMLElement | null {
+    const el = (n: Node) => (n instanceof Element ? n : n.parentElement);
+    const view = el(r.commonAncestorContainer)?.closest<HTMLElement>('[data-highlights]') ?? null;
+    if (!view) return null;
+    if (el(r.startContainer)?.closest('.note-embed') || el(r.endContainer)?.closest('.note-embed'))
+      return null;
+    return view;
+  }
+  /** Highlight the selection: the note's pane does it, since only it knows its text. */
+  function highlight() {
+    const sel = getSelection();
+    const view = markable;
+    if (!sel || sel.isCollapsed || !view) return;
+    const range = sel.getRangeAt(sel.rangeCount - 1).cloneRange();
+    at = null;
+    markable = null;
+    view.dispatchEvent(
+      new CustomEvent('fm-highlight', {
+        detail: {
+          range,
+          reply: (r: { ok: boolean; text: string }) => {
+            canUndo = r.ok;
+            tell(r.text);
+          },
+        },
+      }),
+    );
+  }
+  function tell(text: string) {
+    said = text;
+    clearTimeout(saidTimer);
+    saidTimer = setTimeout(() => ((said = ''), (canUndo = false)), 5000);
+  }
+  let saidTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(saidTimer));
   function soon() {
     clearTimeout(timer);
     timer = setTimeout(look, 250);
@@ -109,15 +154,35 @@
       look();
       if (text) choosing = true;
     };
+    // The editor's highlight key (Ctrl+Shift+H unless rebound) highlights a selection read, too.
+    const key = (e: KeyboardEvent) => {
+      if (!markable || !matches(e, loadKeys().highlight)) return;
+      e.preventDefault();
+      highlight();
+    };
     document.addEventListener('selectionchange', soon);
     addEventListener('fm-bring-selection', open);
+    addEventListener('keydown', key);
     return () => {
       document.removeEventListener('selectionchange', soon);
       removeEventListener('fm-bring-selection', open);
+      removeEventListener('keydown', key);
     };
   });
 </script>
 
+{#if at && !choosing && markable}
+  <!-- Highlight, beside the selection's own button: kept in the note's text as `==words==`. -->
+  <button
+    type="button"
+    class="fm-bring mark"
+    style:left="{at.x + 42 + 100 <= innerWidth ? at.x + 42 : Math.max(4, at.x - 104)}px"
+    style:top="{at.y}px"
+    title={`Highlight (${describeKey(loadKeys().highlight)})`}
+    onpointerdown={(e) => e.preventDefault()}
+    onclick={highlight}>Highlight</button
+  >
+{/if}
 {#if at && !choosing}
   <button
     type="button"
@@ -169,7 +234,22 @@
     >
   </div>
 {/if}
-{#if said}<p class="fm-bring said" role="status">{said}</p>{/if}
+{#if said}
+  <p class="fm-bring said" role="status">
+    {said}
+    {#if canUndo}
+      <button
+        type="button"
+        class="undo"
+        onclick={async () => {
+          canUndo = false;
+          const r = await undoLast().catch((e) => String(e));
+          tell(r ? `Undid ${r}` : 'Nothing to undo');
+        }}>Undo</button
+      >
+    {/if}
+  </p>
+{/if}
 
 <style>
   .fm-bring {
@@ -187,6 +267,22 @@
   .icon img {
     display: block;
     filter: brightness(0) invert(1);
+  }
+  .mark {
+    height: 36px;
+    min-width: 96px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: none;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    background: var(--mark-bg, #f9dc7a);
+    color: #1a1a1a;
+    font: inherit;
+    font-weight: 600;
+  }
+  .said .undo {
+    margin-inline-start: 8px;
+    font-weight: 600;
   }
   .chooser {
     width: 280px;

@@ -8,6 +8,7 @@ import type { Brought, SharedText } from './share.svelte';
 import { broughtText } from './web/brought';
 import { latestMessage } from './web/mail';
 import { sharedPassage } from './web/shared';
+import { textFragment } from './web/clip';
 
 export interface PieceSource {
   /** The kind of what it came from: `web`, `phone`, `note`, `conversation`, `discussion`… */
@@ -69,7 +70,43 @@ export function fromNote(n: NoteLike, selection: string, when: string): Piece {
   };
   const text = selection.trim() || (conversation ? latestMessage(n.body) : '');
   if (!text) return { md: `[${title}](note:${n.id})`, source };
-  return { md: `${quote(text.slice(0, 8000))}\n>\n> — [${label}](note:${n.id}), ${at}`, source };
+  // The link goes to the place, found by its words (`place.ts`), as a web quote's does.
+  const place = selection.trim() ? textFragment('', text) : '';
+  return {
+    md: `${quote(text.slice(0, 8000))}\n>\n> — [${label}](note:${n.id}${place}), ${at}`,
+    source,
+  };
+}
+
+/** What a source line calls a document: a paper by its authors and year (*Vaswani et al. 2017*;
+ *  *Ada 2020* for one author), anything else by its title. `authors` is `;`-separated, each
+ *  `Surname, Given` or `Given Surname`. */
+export function sourceLabel(title: string, authors = '', year = ''): string {
+  const names = authors
+    .split(';')
+    .map((a) => a.trim())
+    .filter(Boolean);
+  if (!names.length) return clean(title || 'a note');
+  const surname = (a: string) => (a.includes(',') ? a.split(',')[0] : a.split(/\s+/).pop()!).trim();
+  const who =
+    names.length === 1
+      ? surname(names[0])
+      : names.length === 2
+        ? `${surname(names[0])} and ${surname(names[1])}`
+        : `${surname(names[0])} et al.`;
+  return clean(year ? `${who} ${year}` : who);
+}
+
+/** A highlight, quoted into the note being written (`((`, `decisions.md` 2026-11-29): its words,
+ *  and a source line linking to its place — the words in the note, or a PDF's page. */
+export function quoteOf(
+  h: { note: string; title: string; text: string; place?: string; authors?: string; year?: string },
+  when: string,
+): string {
+  const label = sourceLabel(h.title, h.authors, h.year);
+  const page = h.place ? /[#&]page=(\d+)/.exec(h.place)?.[1] : undefined;
+  const href = h.place ?? `note:${h.note}${textFragment('', h.text)}`;
+  return `${quote(h.text)}\n>\n> — [${label}${page ? `, p. ${page}` : ''}](${href}), ${when}`;
 }
 
 /** Pieces as one block of note text, in the order they came. */

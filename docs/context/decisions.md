@@ -17217,3 +17217,62 @@ phone), or study intuitive ways to propose it."*
      box's content is reached by scrolling: the neighbours that peek at its edges are not
      faults, while the tab in front must be whole and uncovered.
    - The check that found it had never run with more than one tab open.
+
+## 2026-11-29 — Highlight while reading, `((` while writing, Recall and review `#data` `#ui`
+
+**Context.** The owner asked for better reading and note taking inside fm, for a person (not an AI)
+doing a literature review: *"one can keep its note about a doc … and easily point to places in the
+doc by quoting them and taking from them"*, then, after three plans: *"should be smooth editing and
+note taking … I don't need over-the-top things but main ones, like highlights … if I am typing a note
+and reference a highlighted passage it should not be difficult."* Other tools looked at: Logseq
+(`((` block references), Obsidian (`==highlight==`, Easy Recall's highlight as the blank, note
+review), MarginNote (Recall's blur, tap to show), Readwise (daily review), Zotero, Heptabase,
+LiquidText. Readers return to their sources (Passages, CHI 2022). Highlighting alone does little;
+retrieval and spacing are what work.
+
+**Four questions.** Subjects `#data` (what a highlight, a quote and a review are, in the files) and
+`#ui` (the gestures). *The atom is the file* (`overview.md`) and *a click starts editing*
+(2026-10-11) are the rulings in play. This **extends** the second the way checkboxes and callout
+badges did: an element with its own meaning. It **contradicts neither**: no block id, no new kind,
+no new file. It widens what ships by two read commands (`highlights`, `reviews`), no dependency.
+
+**Decided.**
+1. **`#data` A highlight is `==words==` in the document's own note.** No id and no side file: plain
+   Markdown that Obsidian reads too. A PDF's highlights will be list lines in its paper note ending
+   in a link to the page (`- ==words== — [p. 4](asset:sha256-…#page=4&search=…)`); `highlights`
+   already reads that link as the place.
+2. **`#data` A quote is a copy with a link to its place, found by its words.** A `note:` link may
+   carry a Text Fragment, `note:<id>#:~:text=<words>` (the same first-five/last-five form as a web
+   quote, `clip.ts: textFragment`). The read view keeps it on the chip; following it opens the note
+   at the words, marked a moment (CSS Custom Highlights), or says they are gone. `refs.rs` already
+   stops at the 26-character id, so *Linked from* is unchanged. **Read this before adding an id to
+   a block, a highlight or a quote.**
+3. **`#ui` A selection in a note's read view offers Highlight**, beside formicaria's icon
+   (`SelectionBring`, 2026-11-17), and the editor's highlight key (Ctrl+Shift+H) does the same. The
+   note's pane writes it through the checkbox's save path, as one undoable step. **It refuses rather
+   than guess**: when the words cannot be placed for sure (inside code; the screen shows them a
+   different number of times than the text holds them), it says so and writes nothing.
+   `highlight.ts: wrap` also checks by rendering that the words read the same with one more mark.
+4. **`#ui` A tap on a highlight offers Remove highlight and Edit here.** Not *edit this*, per 3's
+   reasoning.
+5. **`#ui` `((` in the editor lists highlights**, with the `[[` finder: fetched once when `((` is
+   typed (at most 200, those in a note on screen beside first), then filtered locally; Enter puts
+   one in as a quote on lines of its own. The quote is a copy, never a live reference.
+6. **`#ui` Recall is a way of drawing a note**, reached from ⋯ and left by Back (a layer, like the
+   note's menus): highlights and the answer of each `question :: answer` line are covered, a tap
+   shows one, and a click never edits. It changes no text.
+7. **`#data` A note under review carries `review` (a day) and `review_gap` (days, written as text).**
+   Done in Recall asks Again · Good · Easy · Not now. The first gaps are 1, 3 and 7 days, then Again 1,
+   Good ×2, Easy ×3, capped at 365. It is kept apart from `due`: a review is never overdue and is not
+   in the Agenda (*only a task is overdue*, 2026-11-23). Home's built-in **To review** card lists the
+   notes whose day has come, and each opens in Recall. A generated Home shows it only while some are
+   due. **Read this before replacing the schedule**: FSRS can, reading and writing the same two
+   properties.
+8. **`#ui` A highlight has its own colour token, `--mark-bg`**, drawn with fixed dark ink. The
+   contrast test now measures that pair in every theme. It found `--tint-c`, which marks used
+   before, under 4.5:1 in Paper and High contrast.
+
+**Not in this step, by choice:** Highlight on a web page in formicaria's browser (it will save the
+page, one note per address), Highlight on a PDF in its viewer (into the paper note, the page found
+from `pdftotext`'s form feeds), fm's own PDF reader (still deferred, `papers-plan.md`), colours,
+decks, AI-made questions. See `known-issues.md`.

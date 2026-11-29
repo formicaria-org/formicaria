@@ -34,6 +34,7 @@ import type {
   DuplicateFamily,
   Unrecorded,
   NoteDraft,
+  Highlight,
 } from './types';
 import * as tracker from './mockTracker';
 import * as plan from './mockPlan';
@@ -1449,6 +1450,48 @@ export async function handle<T>(cmd: string, args: Record<string, unknown>): Pro
         .filter((n) => (bodyOverrides.get(n.id) ?? n.preview).includes(`note:${target}`))
         .sort((a, b) => b.updated.localeCompare(a.updated));
       return list as T;
+    }
+    // **Highlights for `((`** — mirrors `fm_app::study::highlights`: `==words==` outside code in
+    // every note's body, the `near` notes first, then the most recently changed.
+    case 'highlights': {
+      const near = (Array.isArray(args.near) ? args.near : []).map(String);
+      const limit = Number(args.limit ?? 200);
+      const rank = (id: string) => (near.includes(id) ? near.indexOf(id) : near.length);
+      const out: Highlight[] = [];
+      const ordered = notes
+        .filter(isNote)
+        .sort((a, b) => b.updated.localeCompare(a.updated))
+        .sort((a, b) => rank(a.id) - rank(b.id));
+      for (const n of ordered) {
+        const body = noteDetail(n.id)?.body ?? '';
+        const prose = body.replace(/(```|~~~)[\s\S]*?\1/g, '').replace(/`[^`\n]*`/g, '');
+        for (const m of prose.matchAll(/==(?=\S)((?:(?!\n\s*\n)[\s\S])*?\S)==(?!=)/g)) {
+          const line = prose.slice(m.index + m[0].length).split('\n')[0];
+          const place = /\]\((asset:[^)\s]+)\)/.exec(line)?.[1];
+          out.push({
+            note: n.id,
+            title: n.title ?? 'Untitled',
+            kind: n.kind_key ?? '',
+            text: m[1]
+              .replace(/\*\*|__|~~|[`*]/g, '')
+              .replace(/\s+/g, ' ')
+              .trim(),
+            ...(place ? { place } : {}),
+          });
+          if (out.length >= limit) return out as T;
+        }
+      }
+      return out as T;
+    }
+    // Notes under review whose day has come — mirrors `fm_app::study::reviews`.
+    case 'reviews': {
+      const today = String(args.today ?? '');
+      const day = (n: ObjectMeta) => String(getProp(n.id, 'review') ?? '').slice(0, 10);
+      return notes
+        .filter(isNote)
+        .filter((n) => day(n).length === 10 && day(n) <= today)
+        .sort((a, b) => day(a).localeCompare(day(b)))
+        .slice(0, 50) as T;
     }
     case 'conflicts': {
       // A note is in conflict iff its body carries both markers — same rule as the server. The mock

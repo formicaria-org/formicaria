@@ -642,7 +642,10 @@ async function resolveNotes(el: HTMLElement, resolveNote: NoteResolver): Promise
     links.map(async (a) => {
       const href = a.getAttribute('href') ?? '';
       const text = a.textContent ?? '';
-      const note = await ask(href.slice('note:'.length));
+      // `note:<id>#:~:text=…` is a place in that note, found by its words (`place.ts`): the id is
+      // what comes before the fragment, and the fragment rides on the chip for the click.
+      const [ref, place] = href.slice('note:'.length).split(/#(.*)/s, 2);
+      const note = await ask(ref);
       if (!note) {
         const ph = document.createElement('span');
         ph.className = 'note-missing-inline';
@@ -650,7 +653,9 @@ async function resolveNotes(el: HTMLElement, resolveNote: NoteResolver): Promise
         a.replaceWith(ph);
         return;
       }
-      a.replaceWith(noteChip(note, text));
+      const chip = noteChip(note, text);
+      if (place) chip.dataset.place = place;
+      a.replaceWith(chip);
     }),
   );
 }

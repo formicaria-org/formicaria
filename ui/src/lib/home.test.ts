@@ -120,6 +120,8 @@ it('the Home nobody set up is made from use: the journal, the busiest sections, 
   expect(refs).toContain('due');
   expect(refs).toContain('board:tasks');
   expect(refs).not.toContain('start'); // a library this full needs no first steps
+  expect(refs).not.toContain('review'); // nothing due for review: no card for it
+  expect(generated([s('notes', 40, 9)], true).map((c) => c.ref)).toContain('review');
 });
 
 it('wide: every card is on the grid; narrow: the phone’s, three figures at most, nothing full', () => {

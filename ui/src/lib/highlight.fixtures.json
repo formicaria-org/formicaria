@@ -1,0 +1,26 @@
+{
+  "_": "Shared by highlight.test.ts and fm-app's highlight_spans test: what counts as a highlight, and its words. Change both sides together.",
+  "spans": [
+    { "body": "plain text", "spans": [] },
+    { "body": "one ==marked passage== here", "spans": [{ "text": "marked passage" }] },
+    { "body": "==first== and ==second==", "spans": [{ "text": "first" }, { "text": "second" }] },
+    {
+      "body": "a ==bold **word** and [a link](https://example.org)== end",
+      "spans": [{ "text": "bold word and a link" }]
+    },
+    { "body": "```\n==not this==\n```\n==but this==", "spans": [{ "text": "but this" }] },
+    { "body": "inline `==code==` and ==real==", "spans": [{ "text": "real" }] },
+    { "body": "== spaced == is not one", "spans": [] },
+    { "body": "==across\nlines== in a paragraph", "spans": [{ "text": "across lines" }] },
+    { "body": "==not\n\nacross== paragraphs", "spans": [] },
+    {
+      "body": "- ==the words== — [p. 4](asset:sha256-0123abcd#page=4&search=the%20words&phrase=true)",
+      "spans": [
+        {
+          "text": "the words",
+          "place": "asset:sha256-0123abcd#page=4&search=the%20words&phrase=true"
+        }
+      ]
+    }
+  ]
+}

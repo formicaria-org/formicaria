@@ -19,6 +19,7 @@
 # Going further
 
 - [Creating & organizing notes](./user/notes.md)
+- [Highlights, quotes and review](./user/highlights-and-review.md)
 - [Importing from Logseq or Obsidian](./user/import.md)
 - [Views](./user/views.md)
 - [Layout and the keyboard](./user/workspace.md)

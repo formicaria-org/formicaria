@@ -826,6 +826,10 @@ const READ_ONLY: &[&str] = &[
     "recent",
     "proposals",
     "backlinks",
+    // Highlights for `((` and the notes due for review (`study.rs`): scans of the store, like
+    // `backlinks`.
+    "highlights",
+    "reviews",
     "templates",
     "conflicts",
     // A read like `conflicts`: it asks git what is not recorded and changes nothing.
@@ -1084,6 +1088,19 @@ fn dispatch_inner(
         // "What links here" — notes whose body references this note (a `note:` mention or an embed).
         // A store scan like `recent`, not a git read; no reverse index.
         "backlinks" => json(commands::backlinks(&lock()?.store(scope), &s("id")).map_err(err)?),
+        // **Highlights for the editor's `((`** (`study.rs`, `decisions.md` 2026-11-29): `near` (the
+        // notes open beside) first, then the rest, newest first. Asked once when `((` is typed.
+        "highlights" => {
+            let near: Vec<String> = args
+                .get("near")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
+            json(crate::study::highlights(&lock()?.store(scope), &near, limit).map_err(err)?)
+        }
+        // Notes whose `review` day has come (`study.rs`). Not `due`: only a task is overdue.
+        "reviews" => json(crate::study::reviews(&lock()?.store(scope), &s("today")).map_err(err)?),
         "templates" => json(commands::templates(&lock()?.store(scope)).map_err(err)?),
         // **Conflicts, with their kind** — because "open it and keep the text you want" is true of
         // exactly one kind. Git is asked first and is authoritative (it is what actually blocks every

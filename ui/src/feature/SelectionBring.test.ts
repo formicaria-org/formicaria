@@ -54,7 +54,8 @@ it('the icon by a selection brings it into a note found by typing, with a link b
   await waitFor(async () => {
     const n = (await mock.handle('get', { id: to.id })) as { body: string };
     expect(n.body).toContain('> Ants carry leaves home.');
-    expect(n.body).toContain(`(note:${from.id})`);
+    // The link goes to the passage's place, by its words (`place.ts`, 2026-11-29).
+    expect(n.body).toContain(`(note:${from.id}#:~:text=Ants%20carry%20leaves%20home.)`);
   });
   expect(await screen.findByRole('status')).toBeTruthy();
 });
@@ -63,4 +64,22 @@ it('Android’s Bring into note opens the same chooser', async () => {
   await noteWithSelection();
   window.dispatchEvent(new Event('fm-bring-selection'));
   expect(await screen.findByRole('dialog', { name: 'where it goes' })).toBeTruthy();
+});
+
+// **Highlight, beside the icon** (`decisions.md` 2026-11-29): a selection in a note's read view also
+// offers *Highlight*, which writes `==words==` into that note's own text; the line that says so
+// offers Undo.
+it('Highlight by a selection marks the words in the note, and Undo takes it back', async () => {
+  const [from] = await noteWithSelection();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Highlight' }));
+  await waitFor(async () => {
+    const n = (await mock.handle('get', { id: from.id })) as { body: string };
+    expect(n.body).toBe('==Ants carry leaves home==.'); // words, not the stop after them
+  });
+  await screen.findByText(/Highlighted/);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  await waitFor(async () => {
+    const n = (await mock.handle('get', { id: from.id })) as { body: string };
+    expect(n.body).toBe('Ants carry leaves home.');
+  });
 });

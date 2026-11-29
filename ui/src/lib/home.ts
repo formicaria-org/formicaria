@@ -73,6 +73,8 @@ export const BUILTIN: Record<
   due: { label: 'Due and planned', sizes: ALL, group: 'Today', phone: true },
   justin: { label: 'Came in', sizes: ALL, group: 'Today', phone: false },
   continue: { label: 'Continue', sizes: ['summary'], group: 'Today', phone: true },
+  // Notes whose review day has come (`review.ts`; `decisions.md` 2026-11-29); each opens in Recall.
+  review: { label: 'To review', sizes: ALL, group: 'Today', phone: true },
   recent: { label: 'Recent', sizes: ['summary', 'full'], group: 'Your notes', phone: false },
   pinned: { label: 'Pinned', sizes: ['summary', 'full'], group: 'Your notes', phone: false },
   start: { label: 'Getting started', sizes: ['summary'], group: 'Your notes', phone: false },
@@ -299,7 +301,7 @@ const count = (summary: SectionSummary[], key: string) =>
 
 /** **The Home nobody set up**: built from what the person uses, so it is good on the first day and
  *  keeps up until the first edit (Home Assistant's generated overview; NN/g on defaults). */
-export function generated(summary: SectionSummary[]): Card[] {
+export function generated(summary: SectionSummary[], reviewing = false): Card[] {
   const card = (ref: string, size: CardSize, phone: boolean): Card => ({
     ref,
     label: '',
@@ -316,6 +318,9 @@ export function generated(summary: SectionSummary[]): Card[] {
   for (const s of busy) out.push(card(`stat:${s.key}`, 'glance', true));
   if (count(summary, 'tasks') + count(summary, 'agenda') > 0)
     out.push(card('due', 'summary', true));
+  // *To review* only while some note's review day has come: nobody sees an empty card for a habit
+  // they have not started.
+  if (reviewing) out.push(card('review', 'summary', true));
   if (count(summary, 'tasks') > 0) out.push(card('board:tasks', 'summary', false));
   if (count(summary, 'web') + count(summary, 'music') + count(summary, 'videos') > 0)
     out.push(card('justin', 'summary', false));

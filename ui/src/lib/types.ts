@@ -1,5 +1,17 @@
 // Mirrors the Rust DTOs in crates/fm-app/src/dto.rs. `props` is an open map, so
 // a custom frontmatter property reaches the UI with no type change.
+/** A highlight as the editor's `((` lists it (`fm_app::study::Highlight`): the words, the note they
+ *  are in, and — for a PDF's highlight — the link to its page. */
+export interface Highlight {
+  note: string;
+  title: string;
+  kind: string;
+  text: string;
+  place?: string;
+  authors?: string;
+  year?: string;
+}
+
 export interface ObjectMeta {
   id: string;
   type: string;

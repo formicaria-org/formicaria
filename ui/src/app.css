@@ -190,6 +190,8 @@
   --tint-a: #6cb6ff;
   --tint-b: #77d197;
   --tint-c: #e8ad42;
+  /* A highlight's colour: dark ink on it must read (themes.contrast.test.ts). */
+  --mark-bg: #e8ad42;
   --u-overdue: #ff6b6b;
   --u-soon: #e8ad42;
   --u-week: #6cb6ff;
@@ -238,6 +240,7 @@
   --tint-a: #2f6fd0;
   --tint-b: #2f8a52;
   --tint-c: #b07716;
+  --mark-bg: #f9dc7a;
   --u-overdue: #d23b3b;
   --u-soon: #966513;
   --u-week: #2f6fd0;
@@ -551,8 +554,13 @@ body {
 
 /* Read-view decorations from render.ts marked extensions. Colours are **semantic theme tokens**,
    never hex/colour names, so a note stays truthful across themes (the vocab is in render-vocab.ts). */
+/* Where a quote's link lands (`place.ts`): the words, marked for a moment. */
+::highlight(fm-arrive) {
+  background-color: var(--mark-bg);
+  color: #1a1a1a;
+}
 .read mark {
-  background: var(--tint-c);
+  background: var(--mark-bg);
   color: #1a1a1a;
   border-radius: 3px;
   padding: 0 3px;

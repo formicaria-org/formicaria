@@ -2017,6 +2017,105 @@ def saved_page_reader(work: Path) -> None:
     check(who, "the bytes are the page's", body == html, f"{len(body)} bytes")
 
 
+def researcher(ff: Path, work: Path) -> None:
+    """**A researcher: read, highlight, write, go back, recall** (`decisions.md` 2026-11-29). In a note
+    being read, a selection offers Highlight, which marks the words in its text; `((` in another note
+    lists the highlight and Enter quotes it with a link to its place; that link opens the note at
+    the words, marked; ⋯ → Recall covers the highlight, a tap shows it, and Good sets the next review.
+    Then the same at a phone's width, with the layout guard on Recall's bar."""
+    who = "a researcher"
+    made = bc.post("/api/create_notes", {"notes": [
+        {"title": "Field notes on leafcutters",
+         "body": "Leafcutter ants farm a fungus underground. The queen stays below while workers carry leaves home.\n",
+         "props": {}},
+        {"title": "Literature review", "body": "Start.\n", "props": {}}]})
+    src, rev = made[0]["id"], made[1]["id"]
+    m = launch(ff, work / "profile-researcher", f"{SERVER}/f/note/{src}",
+               'user_pref("browser.window.width", 1440);\nuser_pref("browser.window.height", 900);\n')
+    def key(*keys: str) -> None:
+        down = [{"type": "keyDown", "value": k} for k in keys]
+        up = [{"type": "keyUp", "value": k} for k in reversed(keys)]
+        m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": down + up}]})
+        m.cmd("WebDriver:ReleaseActions")
+    try:
+        time.sleep(6)
+        # Select words in the read view; Highlight appears beside formicaria's icon.
+        content(m, """const p = document.querySelector('.read p'); const t = p.firstChild;
+                      const at = t.data.indexOf('carry leaves home');
+                      const r = document.createRange(); r.setStart(t, at); r.setEnd(t, at + 'carry leaves home'.length);
+                      getSelection().removeAllRanges(); getSelection().addRange(r);
+                      document.dispatchEvent(new Event('selectionchange')); return true;""")
+        shown = wait_for(m, "const b = document.querySelector('button.fm-bring.mark'); return b && b.getBoundingClientRect().width > 0 ? b.textContent.trim() : null", 6)
+        check(who, "a selection in a note offers Highlight", shown == "Highlight", str(shown))
+        layout(m, who, "a note with words selected")
+        content(m, "document.querySelector('button.fm-bring.mark').click(); return true;", 300)
+        said = wait_for(m, "const s = [...document.querySelectorAll('[role=status]')].find((e) => e.textContent.includes('Highlighted')); return s ? s.textContent : null", 6)
+        check(who, "Highlight says so, with Undo", bool(said) and "Undo" in (said or ""), str(said))
+        time.sleep(1.5)
+        body = (bc.post("/api/get", {"id": src}) or {}).get("body", "")
+        check(who, "the words are marked in the note's own text", "==carry leaves home==" in body, body[:160])
+        drawn = wait_for(m, "const k = document.querySelector('.read mark'); return k ? k.textContent : null", 6)
+        check(who, "the highlight is drawn in the note", drawn == "carry leaves home", str(drawn))
+        # `((` in another note lists it; Enter quotes it with a link back.
+        goto(m, f"{SERVER}/f/note/{rev}", 5)
+        content(m, "document.querySelector('.read p').click(); return true;", 800)
+        key("")  # End
+        key("")  # Enter: a new line
+        for ch in "((leaves":
+            key(ch)
+        offered = wait_for(m, "const l = [...document.querySelectorAll('[role=listbox][aria-label=\"quote a highlight\"]')].find((e) => e.getBoundingClientRect().width > 0); return l ? l.textContent.slice(0, 120) : null", 8)
+        check(who, "typing (( lists the highlight", bool(offered) and "carry leaves home" in (offered or ""), str(offered))
+        layout(m, who, "the (( list open")
+        key(""); time.sleep(1.2)  # Enter: the quote goes in
+        key(""); time.sleep(2)    # Escape: out of the editor, saved
+        body = (bc.post("/api/get", {"id": rev}) or {}).get("body", "")
+        check(who, "Enter puts in the quote with a link to its place",
+              "> carry leaves home" in body and f"(note:{src}#:~:text=carry%20leaves%20home)" in body, body[-200:])
+        # The source line opens the note at the words, marked a moment.
+        content(m, "const c = document.querySelector('.read .note-chip[data-place]'); if (c) c.click(); return !!c;", 500)
+        arrived = wait_for(m, f"""const v = [...document.querySelectorAll('.read[data-note-id="{src}"]')][0];
+                                 return v && CSS.highlights && CSS.highlights.has('fm-arrive') ? 'marked' : null""", 8)
+        check(who, "the source line opens the note at the words, marked", arrived == "marked", str(arrived))
+        # Recall: the highlight covered, a tap shows it, Good sets the next review.
+        goto(m, f"{SERVER}/f/note/{src}", 5)
+        content(m, "document.querySelector('button[aria-label=\"note options\"]').click(); return true;", 700)
+        content(m, "const b = [...document.querySelectorAll('button.opt')].find((x) => x.textContent.trim() === 'Recall'); if (b) b.click(); return !!b;", 700)
+        hidden = wait_for(m, "const s = document.querySelector('.recall-bar .recall-say'); return s ? s.textContent.trim() : null", 6)
+        check(who, "⋯ → Recall covers the highlight", hidden == "1 of 1 hidden", str(hidden))
+        covered = content(m, "const k = document.querySelector('.read.recall mark'); return k ? getComputedStyle(k).color : null")
+        check(who, "a covered highlight's words cannot be read", covered in ("rgba(0, 0, 0, 0)", "transparent"), str(covered))
+        layout(m, who, "Recall")
+        content(m, "document.querySelector('.read.recall mark').click(); return true;", 500)
+        after = content(m, "return document.querySelector('.recall-bar .recall-say')?.textContent.trim()")
+        check(who, "a tap shows it, and opens no editor",
+              after == "0 of 1 hidden" and not content(m, "return !!document.querySelector('[aria-label=\"note body (Markdown)\"]')"), str(after))
+        content(m, "[...document.querySelectorAll('.recall-bar button')].find((b) => b.textContent.trim() === 'Done').click(); return true;", 400)
+        good = wait_for(m, "const b = [...document.querySelectorAll('.recall-bar button')].find((x) => x.textContent.trim() === 'Good'); if (b) b.click(); return !!b;", 6)
+        said = wait_for(m, "const n = document.querySelector('.note-notice, .err'); return n ? n.textContent.trim() : null", 8)
+        props = (bc.post("/api/get", {"id": src}) or {}).get("props", {})
+        check(who, "Good sets when the note comes back", bool(good) and bool(props.get("review")) and str(props.get("review_gap")) == "3",
+              f"pressed {good}; said {said}; props {str(props)[:160]}")
+        check(who, "it says when", "Back for review on" in (said or ""), str(said))
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the browser still open", False, repr(e)[:200])
+    bc.stop(ff)
+    # At a phone's width: Recall's bar on the screen and uncovered.
+    m = launch(ff, work / "profile-researcher-narrow", f"{SERVER}/f/note/{src}",
+               'user_pref("browser.window.width", 400);\nuser_pref("browser.window.height", 800);\n')
+    try:
+        time.sleep(6)
+        content(m, "document.querySelector('button[aria-label=\"note options\"]').click(); return true;", 700)
+        content(m, "const b = [...document.querySelectorAll('button.opt')].find((x) => x.textContent.trim() === 'Recall'); if (b) b.click(); return !!b;", 900)
+        bar = wait_for(m, "const b = document.querySelector('.recall-bar'); return b ? b.getBoundingClientRect().width : null", 6)
+        check(who, "Recall's bar is there at a phone's width", bool(bar), str(bar))
+        layout(m, who, "Recall at a phone's width")
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the browser still open (narrow)", False, repr(e)[:200])
+    bc.stop(ff)
+
+
 def main() -> None:
     work = bc.CACHE / "usability"
     bc.run(["pnpm", "-C", "ui", "build"], stdout=subprocess.DEVNULL)
@@ -2075,6 +2174,7 @@ def main() -> None:
             "backup": lambda: backs_up_by_itself(ff, work),
             "reader": lambda: saved_page_reader(work),
             "media": lambda: media_saver(ff, work),
+            "researcher": lambda: researcher(ff, work),
         }
         # `FM_USABILITY_ONLY=media` runs one while working on it; a release runs them all.
         only = os.environ.get("FM_USABILITY_ONLY", "").split(",")

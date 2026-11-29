@@ -22,6 +22,7 @@ import type {
   AssetBatch,
   NoteDetail,
   ObjectMeta,
+  Highlight,
   PathCheck,
   ProposalDiff,
   ProposalContent,
@@ -442,6 +443,15 @@ export const discussions = () => invoke<DiscussionSummary[]>('discussions');
 /** Notes that link **to** `id` — "what links here" (a `note:` mention or an `![](note:id)` embed).
  *  Derived by scanning bodies, not indexed; newest-updated first. */
 export const backlinks = (id: string) => invoke<ObjectMeta[]>('backlinks', { id });
+
+/** **Highlights, for the editor's `((`** (`decisions.md` 2026-11-29): every `==words==` in the
+ *  notes, those in `near` (the notes open beside) first. Asked once when `((` is typed, then
+ *  filtered as the person types. A scan, like `backlinks`. */
+export const highlights = (near: string[], limit = 200) =>
+  invoke<Highlight[]>('highlights', { near, limit });
+
+/** Notes whose `review` day has come (`today` as `YYYY-MM-DD`), the longest-waiting first. */
+export const reviews = (today: string) => invoke<ObjectMeta[]>('reviews', { today });
 
 /** Every note tagged `template` — the "New from template" list, most-recently-touched first. A
  *  template is just a tagged note; tag one to make it a starting point, untag to unmake it. */

@@ -116,6 +116,23 @@ it('every theme, light and dark, draws its text legibly', () => {
   expect(fails).toEqual([]);
 });
 
+// **A highlight reads in every theme** (2026-11-29, `highlight.ts`): `.read mark` and the selection's
+// *Highlight* button draw fixed dark ink (`#1a1a1a`, app.css) on the theme's `--mark-bg`, so that
+// pair is text and must reach 4.5:1 in light and dark alike. (Marks drew on `--tint-c` until then,
+// which this test found under 4.5:1 in Paper and High contrast.)
+it('a highlight, and the Highlight button, read in every theme', () => {
+  const fails: string[] = [];
+  for (const name of THEMES)
+    for (const mode of ['light', 'dark'] as const) {
+      const bg = themeOf(name, mode)['mark-bg'];
+      if (!bg?.startsWith('#')) continue;
+      const r = contrast('#1a1a1a', bg);
+      if (r < 4.5) fails.push(`${name} (${mode}): mark ink on --mark-bg is ${r.toFixed(2)}:1`);
+    }
+  if (fails.length) process.stdout.write(`MARK-FAILS\n${fails.join('\n')}\n`);
+  expect(fails).toEqual([]);
+});
+
 /** `hsl(h s% l%)` as `#rrggbb`. */
 function hsl(h: number, s: number, l: number): string {
   const a = (s / 100) * Math.min(l / 100, 1 - l / 100);

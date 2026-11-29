@@ -12,7 +12,7 @@ Every one of them is reached through **`fm_app::dispatch`**, the single command 
 `dispatch`, and frames the answer. Adding a frontend means writing a new shell, not a
 second copy of the table below.
 
-**All 167 of them are below**, grouped by what they are for. If you add an arm to
+**All 169 of them are below**, grouped by what they are for. If you add an arm to
 `dispatch_inner`, add its row here — `ci/checks.sh` counts the two and fails when they disagree,
 because a reference that is *nearly* complete is one a reader stops trusting. (That sentence was
 itself untrue until 2026-09-05: the check tested membership only, never counted, and this line
@@ -31,6 +31,8 @@ dispatch no longer has fails too.)
 | `search`         | `query`                      | `ObjectMeta[]`         | FTS5; empty query → `[]` |
 | `get`            | `id`                         | `NoteDetail \| null`   | meta + full body |
 | `backlinks`      | `id`                         | `ObjectMeta[]`         | every note whose body carries a `note:` link to this one |
+| `highlights`     | `near`, `limit`              | `Highlight[]`          | every `==highlight==` in the notes, those in `near` first; for the editor's `((` |
+| `reviews`        | `today`                      | `ObjectMeta[]`         | notes whose `review` day is `today` or earlier, longest-waiting first (at most 50) |
 | `templates`      | —                            | `ObjectMeta[]`         | the notes tagged as templates, for the new-note picker |
 | `stale`          | `since`                      | `ObjectMeta[]`         | notes untouched in git since `since` (a `--since` value, default `90 days ago`), oldest first. **Derived from git, stored nowhere**; a vault with no history is skipped, not reported as wholly stale |
 | `activity`       | `since`                      | `EditEvent[]`          | who last edited what, straight from git log. `since` defaults to `1 year ago` |
