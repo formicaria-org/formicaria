@@ -2361,6 +2361,18 @@
   };
   const savePage = () => phonePages.savePage(pageHost);
   const saveMedia = () => phonePages.saveMedia(pageHost);
+  /** **The page row's actions** (the owner, 2026-11-29: the ≡ menu *"should be lean … other buttons
+   *  should be readily available when applicable … the fire button should as in duck top right close
+   *  to web pages"*): beside the page, not in ≡. */
+  const pageActions = {
+    save: savePage,
+    media: saveMedia,
+    privacy: () => (privacyOpen = true),
+    fire: () => {
+      privacyAskFire = true;
+      privacyOpen = true;
+    },
+  };
   /** **A new note left empty goes when it is left** (the owner: an opened, unused thing stays and is
    *  useless). What is typed is saved first, so a note with words in it is never taken for empty. */
   async function leftNote(id: string) {
@@ -3109,17 +3121,8 @@
         onopennote={openNoteInPane}
         onsettings={() => (settingsOpen = true)}
         onhelp={() => (helpOpen = true)}
-        onprivacy={() => (privacyOpen = true)}
-        onfire={(globalThis as { __fmPage?: unknown }).__fmPage
-          ? () => {
-              privacyAskFire = true;
-              privacyOpen = true;
-            }
-          : undefined}
         onbackup={onBackup}
         onundo={() => void runUndo('undo')}
-        onsavepage={workspace.panes[focused]?.kind === 'page' ? savePage : undefined}
-        onsavemedia={workspace.panes[focused]?.kind === 'page' ? saveMedia : undefined}
       />
     {:else}
       <header class="topbar">
@@ -4010,9 +4013,10 @@
             aria-label="close privacy"
             onclick={() => (privacyOpen = false)}>✕</button
           >
-          <h2>Privacy</h2>
+          <h2>{privacyAskFire ? 'Forget web data' : 'Privacy'}</h2>
           <PrivacySheet
             askFire={privacyAskFire}
+            only={privacyAskFire ? 'fire' : undefined}
             site={front?.kind === 'page' ? (front.url ?? '') : ''}
             counts={front?.kind === 'page' ? (pageCounts[front.id] ?? null) : null}
             vpn={phoneVpn()}
@@ -4076,6 +4080,7 @@
               onresize={(patch) => resizePane(pane.id, patch)}
               onclose={() => closePane(pane.id)}
               pageTarget={bringTarget}
+              {pageActions}
               onfocus={() => (focused = i)}
               headed={workspace.layout === 'tiled'}
               addSignal={i === focused ? groupAdd : 0}

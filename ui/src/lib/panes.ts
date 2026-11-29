@@ -49,6 +49,8 @@ export interface Pane {
   /** page — its address, and its title once the page has said it. */
   url?: string | null;
   pageTitle?: string | null;
+  /** The phone: the page has fetched media to save (the page row shows ⤓). Not kept across starts. */
+  pageMedia?: boolean;
   /** page — the page it was opened from (a link), so Back with nowhere further goes back there. */
   openedFrom?: string | null;
   colSpan: number; // grid columns occupied (>=1)

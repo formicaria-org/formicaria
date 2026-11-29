@@ -206,8 +206,11 @@ def new_person(ff: Path, work: Path) -> None:
         if host:
             goto(m, f"moz-extension://{host}/launcher.html", 3)
             rows = wait_for(m, "const t=document.body.innerText; return t.length>3?t:null") or ""
-            for want in ["Settings", "Privacy", "Save media on this page", "Help"]:
+            for want in ["Save media on this page", "New private window", "Help"]:
                 check(who, f"the ant's panel offers {want}", want in rows, f"panel: {rows[:200]!r}")
+            # Lean (2026-11-29): Settings is ⚙ in the tab row, and Privacy is inside it.
+            for gone in ["Privacy", "Settings"]:
+                check(who, f"the ant's panel leaves {gone} to Settings", gone not in rows.split("\n"), f"panel: {rows[:200]!r}")
         else:
             check(who, "formicaria's add-on is installed", False, "no add-on")
 
@@ -471,6 +474,8 @@ def storage_cleanup(ff: Path, work: Path) -> None:
         shown = content(m, "const g = document.querySelector('[aria-label^=\"unused attachments in \"]'); return g ? g.innerText.slice(0, 400) : 'no section: ' + location.href")
         check(who, "Remove selected puts it aside: out of the vault's files, held", bool(said) and not blob.exists() and held.exists(),
               f"said {said}; in blobs {blob.exists()}; held {held.exists()}; the section: {shown!r}")
+        # Pressed once it is drawn (2026-11-29: a press sent before it was there missed, once in a run).
+        wait_for(m, "return [...document.querySelectorAll('button')].some((e) => e.textContent.trim() === 'Put them back') || null", 20)
         content(m, """[...document.querySelectorAll('button')].find((e) => e.textContent.trim() === 'Put them back')?.click(); return true;""")
         back = wait_for(m, f"return /Put back 1 file/.test({section})", 20)
         check(who, "Put them back returns it", bool(back) and blob.exists() and not held.exists(),

@@ -1,3 +1,15 @@
+<script lang="ts" module>
+  /** What the page row offers, beside the page (the owner, 2026-11-29: *"other buttons should be
+   *  readily available when applicable … the fire button should as in duck top right close to web
+   *  pages, fast to get"*). */
+  export interface PageActions {
+    save(): void;
+    media(): void;
+    privacy(): void;
+    fire(): void;
+  }
+</script>
+
 <script lang="ts">
   // **A web page, an item of the collection like a note** (`docs/context/workspace-design-2026-11-15.md`
   // §13.7; `decisions.md` 2026-11-16, *a page is a layer*). On the phone the Android shell draws the
@@ -6,6 +18,7 @@
   // Elsewhere (a computer, where formicaria's browser has real tabs) it is the address, to open.
   import { onDestroy } from 'svelte';
   import { webTarget } from './features';
+  import { popup } from './popup';
   import { searchUrl, searchName } from './privacy.svelte';
   import type { Pane } from './panes';
 
@@ -22,11 +35,18 @@
 
   let {
     pane,
+    actions = null,
   }: {
     pane: Pane;
     /** No longer used: what is brought in from a page goes by Android's selection bar. */
     target?: () => { id: string; title: string } | null;
+    actions?: PageActions | null;
   } = $props();
+  let menuOpen = $state(false);
+  const act = (f: () => void) => () => {
+    menuOpen = false;
+    f();
+  };
 
   const shell = pageShell();
   let box = $state<HTMLDivElement>();
@@ -135,6 +155,46 @@
         aria-label="reload the page"
         onclick={() => shell?.reload?.(pane.id)}>↻</button
       >
+      {#if actions && pane.pageMedia}
+        <!-- Only while the page has fetched media: the one press to save it (2026-11-29). -->
+        <button
+          type="button"
+          class="save-media"
+          aria-label="save media from this page"
+          title="Save this page's video or sound"
+          onclick={act(actions.media)}>⤓</button
+        >
+      {/if}
+      {#if actions}
+        <div class="page-menu">
+          <button
+            type="button"
+            class="more"
+            aria-label="this page's options"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onclick={() => (menuOpen = !menuOpen)}>⋮</button
+          >
+          {#if menuOpen}
+            <div class="menu" role="menu" aria-label="this page" use:popup>
+              <button type="button" role="menuitem" onclick={act(actions.save)}
+                >Save this page</button
+              >
+              <button type="button" role="menuitem" onclick={act(actions.media)}>Save media</button>
+              <button type="button" role="menuitem" onclick={act(actions.privacy)}
+                >This site’s privacy</button
+              >
+            </div>
+          {/if}
+        </div>
+        <button
+          type="button"
+          class="fire"
+          aria-label="forget web data"
+          title="Close the web’s tabs and forget their data"
+          onclick={act(actions.fire)}>🔥</button
+        >
+      {/if}
     </form>
     <div class="page-box" bind:this={box}></div>
   {:else}
@@ -173,9 +233,32 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .reload {
+  .reload,
+  .save-media,
+  .more,
+  .fire {
     min-width: 2.4rem;
     min-height: 2.2rem;
+  }
+  /* Placed by `popup` (on the screen, beside ⋮), as every menu is. */
+  .menu {
+    display: flex;
+    flex-direction: column;
+    min-width: 12rem;
+    padding: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: 0 4px 16px #0003;
+  }
+  .menu button {
+    text-align: left;
+    min-height: 2.75rem;
+    padding: 0 var(--space-3);
+    background: none;
+    border: none;
+    color: var(--text);
+    font: inherit;
   }
   .page-box {
     flex: 1;

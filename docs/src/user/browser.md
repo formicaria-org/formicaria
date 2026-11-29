@@ -77,9 +77,9 @@ Then press **Open in formicaria** to go to the note. It is yours: edit it, tag i
 ## One row: your tabs
 
 - **On formicaria's own tabs there is one row**: **← and →** to go back and forward, formicaria's
-  button (the ant, at the left end of the tab row on every tab: Save media, Privacy, Settings
-  and Help, and a search of your notes and the web), your tabs, **+**, and **⚙ Settings** at the right
-  end. The address row appears only on web pages, which need one, and has its own ← and →.
+  button (the ant, at the left end of the tab row on every tab: Save media on this page, New private
+  window, Help, and a search of your notes and the web), your tabs, **+**, **🔥** and **⚙ Settings**
+  (with Privacy in it) at the right end. The address row appears only on web pages, which need one, and has its own ← and →.
 - **Settings is always at the top right** (⚙, at the right end of the tab row), on every tab: a note,
   a feature, a web page. It opens Settings in a tab of its own, or goes to the one already open.
 - **🔥 beside ⚙ forgets the web**: it asks first, then closes the web's tabs and forgets their
@@ -213,7 +213,7 @@ never lost. If formicaria cannot take a file, it is saved to Downloads and a not
 
 ## Privacy and media
 
-- The ant's **Privacy** opens formicaria's privacy switches (search engine, trackers, ads, cookie
+- **⚙ Settings → Privacy** holds formicaria's privacy switches (search engine, trackers, ads, cookie
   pop-ups, tracking links, Global Privacy Control, secure connections, forgetting web data, sites kept
   signed in, forgetting when closing); they
   are Firefox's own protections, set from one place. [Privacy](./privacy.md).

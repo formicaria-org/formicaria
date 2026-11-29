@@ -24,9 +24,12 @@ export function place(off: number): {
   const a = Math.min(Math.abs(off), SIDE + 1);
   return {
     x: off * STEP,
-    // Down the arc as it leaves the middle: a parabola, so the middle is its top.
-    y: a * a * 7,
-    rotate: Math.max(-40, Math.min(40, off * 12)),
+    // Down the arc as it leaves the middle: a parabola, so the middle is its top. **Shallow enough that
+    // every item shown stays whole inside the bar** (2026-11-29: at 7 px a step and 12° the outer
+    // items were cut by the bar and dipped under Android's navigation bar; the layout guard, run for
+    // the first time with pages open, said so).
+    y: a * a * 2,
+    rotate: Math.max(-15, Math.min(15, off * 5)),
     scale: 1 - Math.min(a, SIDE + 1) * 0.14,
     opacity: a > SIDE + 0.5 ? 0 : 1 - a * 0.28,
   };

@@ -8,7 +8,7 @@ The phone's runner is Android code (`MediaRun.kt`: yt-dlp and Python inside the 
 streams joined by Android's muxer) over the core (`media_args`, `media_keep`: MP3 and tags by
 `fm-audio`, filing). This installs the phone app (x86_64, debug) on an emulator on this computer —
 **never a phone**: the device must say it is an emulator — and does what a person does, through the
-app's own screens: **+**, the address, **≡ → Save media**, the choice, **Save**; then reads the note
+app's own screens: **+**, the address, the page row's **⋮ → Save media**, the choice, **Save**; then reads the note
 it made and the file's first bytes.
 
 **The release build, as people get it** (2026-11-18: 0.54's debug build passed here while the release
@@ -426,12 +426,13 @@ MULTI_JS = r"""
   await sleep(500);
   field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await sleep(12000);
-  const menu = await until(() => document.querySelector('button.menu-btn[aria-label="formicaria\'s options"]'), 20);
-  if (!menu) return { error: 'no ≡' };
+  // The page's own row, ⋮ (2026-11-29: Save media left ≡ for the page).
+  const menu = await until(() => [...document.querySelectorAll('button.more[aria-label="this page\'s options"]')].find((b) => b.offsetParent), 20);
+  if (!menu) return { error: 'no ⋮ on the page row' };
   menu.click();
   const item = await until(() => [...document.querySelectorAll('[role=menuitem]')]
     .find((b) => b.textContent.trim() === 'Save media'), 10);
-  if (!item) return { error: 'no Save media in ≡' };
+  if (!item) return { error: 'no Save media in the page row\'s ⋮' };
   item.click();
   const boxes = () => [...document.querySelectorAll('input[name=track]')];
   await until(() => boxes().length >= count, 60);
@@ -603,8 +604,9 @@ START_ALBUM_JS = r"""
   await sleep(500);
   field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await sleep(12000);
-  const menu = await until(() => document.querySelector('button.menu-btn[aria-label="formicaria\'s options"]'), 20);
-  if (!menu) return { error: 'no ≡' };
+  // The page's own row, ⋮ (2026-11-29: Save media left ≡ for the page).
+  const menu = await until(() => [...document.querySelectorAll('button.more[aria-label="this page\'s options"]')].find((b) => b.offsetParent), 20);
+  if (!menu) return { error: 'no ⋮ on the page row' };
   menu.click();
   const item = await until(() => [...document.querySelectorAll('[role=menuitem]')].find((b) => b.textContent.trim() === 'Save media'), 10);
   if (!item) return { error: 'no Save media' };
@@ -737,20 +739,14 @@ def pages_text() -> list:
 # **A case's page closed once it is done**, as a person closes a tab: the app holds at most eight
 # panes (`MAX_PANES`, `ui/src/lib/panes.ts`) and refuses a ninth, which the privacy check's own pages
 # then were (2026-11-20, after the Bandcamp case made eight). Only a web page in front is closed —
-# the one ≡ offers *Save media* for — never one of the app's own views.
+# the one with a page row (⋮, 🔥) — never one of the app's own views.
 CLOSE_JS = r"""
 (async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   document.querySelector('button[aria-label="close save media"]')?.click();
   await sleep(500);
-  const menu = document.querySelector('button.menu-btn[aria-label="formicaria\'s options"]');
-  if (!menu) return 'no ≡';
-  menu.click();
-  await sleep(500);
-  const page = [...document.querySelectorAll('[role=menuitem]')].some((b) => b.textContent.trim() === 'Save media');
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  if (document.querySelector('[role=menuitem]')) menu.click();
-  await sleep(300);
+  // A web page in front has its own row (⋮, 🔥); the app's own views do not.
+  const page = [...document.querySelectorAll('button.more[aria-label="this page\'s options"]')].some((b) => b.offsetParent);
   if (!page) return 'no page in front';
   const x = document.querySelector('li.tab.on button.close');
   if (!x) return 'no close button';
@@ -784,13 +780,15 @@ CASE_JS = r"""
   await sleep(500);
   field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   await sleep(12000);
-  // ≡ → Save media.
-  const menu = await until(() => document.querySelector('button.menu-btn[aria-label="formicaria\'s options"]'), 20);
-  if (!menu) return { error: 'no ≡' };
+  // ⤓ on the page row: offered by itself on a page with media (2026-11-29); read after the case.
+  window.__fmOffered = await until(() => [...document.querySelectorAll('button.save-media')].some((b) => b.offsetParent), 10) || false;
+  // The page row's ⋮ → Save media (2026-11-29: Save media left ≡ for the page).
+  const menu = await until(() => [...document.querySelectorAll('button.more[aria-label="this page\'s options"]')].find((b) => b.offsetParent), 20);
+  if (!menu) return { error: 'no ⋮ on the page row' };
   menu.click();
   const item = await until(() => [...document.querySelectorAll('[role=menuitem]')]
     .find((b) => b.textContent.trim() === 'Save media'), 10);
-  if (!item) return { error: 'no Save media in ≡ (is a page in front?)',
+  if (!item) return { error: 'no Save media in the page row\'s ⋮ (is a page in front?)',
     menu: [...document.querySelectorAll('[role=menuitem]')].map((b) => b.textContent.trim()) };
   item.click();
   const radios = () => [...document.querySelectorAll('input[name=candidate]')];
@@ -1128,7 +1126,9 @@ def jot_box_on_the_phone(cdp) -> None:
 
 
 TAP_JS = """((sel, text) => {
-  const el = [...document.querySelectorAll(sel)].find((x) => !text || x.textContent.trim() === text);
+  // The one a person can see: a hidden tab's own row has the same buttons.
+  const el = [...document.querySelectorAll(sel)].find((x) => (!text || x.textContent.trim() === text)
+    && x.offsetParent && x.getBoundingClientRect().width > 0);
   if (!el) return null;
   el.scrollIntoView({ block: 'center' });
   const r = el.getBoundingClientRect();
@@ -1173,15 +1173,15 @@ def fire_on_the_phone(cdp) -> None:
             localStorage.setItem('signin', '1'); return document.cookie; })()""") if v else None
     check("🔥: two pages open on the phone, each signed in",
           all("signin=1" in (x or "") for x in signed.values()), json.dumps(signed))
-    menu = tap(cdp, "button.menu-btn")
-    time.sleep(1.5)
-    item = tap(cdp, "[role=menuitem]", "🔥 Forget web data")
+    guard(cdp, "a web page on the phone, its row with ⋮ and 🔥")
+    menu = True
+    item = tap(cdp, "button.fire[aria-label='forget web data']")
     time.sleep(2)
     asked = cdp.evaluate("""(() => { const s = document.querySelector('[role=dialog][aria-label=privacy]');
         const f = s && s.querySelector('.fire');
         return { open: !!s, first: !!f && s.querySelector('section.privacy').firstElementChild === f,
                  said: f ? f.textContent.replace(/\\s+/g, ' ').trim() : '' }; })()""") or {}
-    check("🔥: ≡ → 🔥 Forget web data asks first, naming the site kept signed in",
+    check("🔥: the page row's 🔥, one tap, asks first, naming the site kept signed in",
           bool(menu and item) and asked.get("first") is True and keep in asked.get("said", ""), json.dumps(asked))
     guard(cdp, "🔥's question on the phone")
     tap(cdp, ".fire button", "Forget them")
@@ -1420,6 +1420,11 @@ def main() -> None:
                 except RuntimeError as e:
                     got = {"error": str(e)[:300]}
             say(f"{name}: {json.dumps(got)[:600]}")
+            try:
+                offered = cdp.evaluate("window.__fmOffered === true")
+            except RuntimeError:
+                offered = None
+            check(f"{name}: the page row offers ⤓ Save media by itself", offered is True, f"offered {offered}")
             try:
                 say(f"{name}: its page {cdp.evaluate(CLOSE_JS)}")
             except RuntimeError as e:

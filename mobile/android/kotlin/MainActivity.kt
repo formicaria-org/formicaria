@@ -971,6 +971,11 @@ class MainActivity : TauriActivity() {
     fun procedural(url: String): String = if (PagePrivacy.off(url)) "[]" else try { Blocker.procedural(url) } catch (e: Throwable) { "[]" }
   }
 
+  /** Whether the page has fetched media to save (`seenMedia`): the page row shows ⤓ while it has. */
+  private fun tellMedia(id: String, has: Boolean) {
+    wv?.evaluateJavascript("window.dispatchEvent(new CustomEvent('fm-page',{detail:{id:${JSONObject.quote(id)},media:$has}}))", null)
+  }
+
   private fun tellApp(id: String, page: WebView) {
     val d = JSONObject().put("id", id).put("title", page.title ?: "").put("url", page.url ?: "")
     wv?.evaluateJavascript("window.dispatchEvent(new CustomEvent('fm-page',{detail:$d}))", null)
@@ -1002,6 +1007,8 @@ class MainActivity : TauriActivity() {
       override fun onPageStarted(view: WebView, u: String?, icon: android.graphics.Bitmap?) {
         pageUrls[id] = u ?: ""
         counts[id]?.let { it.blocked = 0; it.banners = 0 }
+        // A new page: its media is its own (the page row's ⤓ goes until it fetches some).
+        if (seenMedia.remove(id) != null) tellMedia(id, false)
       }
 
       /// A link followed: tracking parameters off and made secure (the Privacy switches), and the
@@ -1028,6 +1035,21 @@ class MainActivity : TauriActivity() {
         if (u != null) upgradedFrom.remove(u)
       }
 
+      /// **A page with a player has media to save before it plays** (2026-11-29): a video page fetches
+      /// nothing until play is pressed, so the page is asked whether it holds a video, a sound or an
+      /// embedded player, and the page row offers ⤓ if it does.
+      override fun onPageFinished(view: WebView, u: String?) {
+        if (seenMedia.containsKey(id)) return
+        view.evaluateJavascript(
+          "!!document.querySelector('video,audio,iframe[src*=\"youtube\"],iframe[src*=\"vimeo\"],iframe[src*=\"bandcamp\"]')"
+        ) { got ->
+          if (got == "true" && !seenMedia.containsKey(id)) {
+            seenMedia[id] = java.util.concurrent.ConcurrentLinkedDeque()
+            tellMedia(id, true)
+          }
+        }
+      }
+
       /// Every request the page makes: media ones are remembered for Save media.
       override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): android.webkit.WebResourceResponse? {
         val u = req.url.toString()
@@ -1045,9 +1067,12 @@ class MainActivity : TauriActivity() {
           }
         }
         if (MEDIA_URL.containsMatchIn(u)) {
+          val fresh = !seenMedia.containsKey(id)
           val q = seenMedia.getOrPut(id) { java.util.concurrent.ConcurrentLinkedDeque() }
           q.add(u)
           while (q.size > 200) q.pollFirst()
+          // The first media the page fetches: the page row offers ⤓ Save media (2026-11-29).
+          if (fresh) runOnUiThread { tellMedia(id, true) }
         }
         return null
       }
@@ -1071,14 +1096,36 @@ class MainActivity : TauriActivity() {
     }
     // **A long press on an image or a link offers it** (text keeps Android's own selection): bring it
     // into the note, or open the link as a page item of its own.
+    // Where the finger last went down, for what a long press on a video or a sound is about.
+    var downX = 0f
+    var downY = 0f
+    page.setOnTouchListener { _, ev ->
+      if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) { downX = ev.x; downY = ev.y }
+      false
+    }
     page.setOnLongClickListener {
       val hit = page.hitTestResult
       val src = hit.extra
-      if (src == null || !(src.startsWith("https://") || src.startsWith("http://"))) return@setOnLongClickListener false
-      when (hit.type) {
-        WebView.HitTestResult.IMAGE_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> { offer(page, "image", src); true }
-        WebView.HitTestResult.SRC_ANCHOR_TYPE -> { offer(page, "link", src); true }
-        else -> false
+      val web = src != null && (src.startsWith("https://") || src.startsWith("http://"))
+      when {
+        web && (hit.type == WebView.HitTestResult.IMAGE_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) -> {
+          offer(page, id, "image", src!!); true
+        }
+        web && hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE -> { offer(page, id, "link", src!!); true }
+        else -> {
+          // **A long press on a video or a sound offers to save it** (2026-11-29; the owner: *"save
+          // media should appear as one selects media … or holds and selects (on phone)"*). Android
+          // says nothing of a <video>; the page is asked what is under the finger.
+          val d = resources.displayMetrics.density
+          page.evaluateJavascript(
+            "(()=>{const e=document.elementFromPoint(${downX / d},${downY / d});" +
+              "const m=e&&e.closest&&e.closest('video,audio');return m?m.tagName.toLowerCase():''})()"
+          ) { got ->
+            val tag = got?.trim('"') ?: ""
+            if (tag == "video" || tag == "audio") offerMedia(id, tag)
+          }
+          false
+        }
       }
     }
     page.visibility = View.GONE
@@ -1090,18 +1137,31 @@ class MainActivity : TauriActivity() {
     return page
   }
 
-  private fun offer(page: WebView, kind: String, src: String) {
+  private fun offer(page: WebView, id: String, kind: String, src: String) {
     val items = if (kind == "link") arrayOf("Bring the link into your note", "Open it as a page")
-      else arrayOf("Bring the image into your note")
+      else arrayOf("Bring the image into your note", "Save media from this page")
     android.app.AlertDialog.Builder(this).setItems(items) { _, which ->
       if (which == 0) {
         bring(JSONObject().put("kind", kind).put("src", src).put("pageUrl", page.url ?: "")
           .put("pageTitle", page.title ?: "").put("note", ""))
+      } else if (kind == "image") {
+        saveMediaFrom(id)
       } else {
         val d = JSONObject().put("url", src)
         wv?.evaluateJavascript("window.dispatchEvent(new CustomEvent('fm-page-open',{detail:$d}))", null)
       }
     }.show()
+  }
+
+  /** A long-pressed video or sound: save it (the Save media sheet, which lists the page's media). */
+  private fun offerMedia(id: String, tag: String) {
+    val what = if (tag == "video") "Save this video" else "Save this sound"
+    android.app.AlertDialog.Builder(this).setItems(arrayOf(what)) { _, _ -> saveMediaFrom(id) }.show()
+  }
+
+  private fun saveMediaFrom(id: String) {
+    wv?.evaluateJavascript(
+      "window.dispatchEvent(new CustomEvent('fm-page-save-media',{detail:{id:${JSONObject.quote(id)}}}))", null)
   }
 
   /// **Bring into note, first in Android's selection bar** (`decisions.md` 2026-11-17, *one frame*;

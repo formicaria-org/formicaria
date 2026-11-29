@@ -90,11 +90,15 @@ yours, in one gesture — see [Backup & versioning](./backup.md).
 
 At the bottom of the screen (or the top: **Settings → Appearance → The bar**) is formicaria's only bar:
 
-- **≡**: formicaria's options: search your notes, **Save this page** (when a web page is in front:
-  its article, with a copy of the whole page in one file, as a note of its own), **Save media** (its
-  video or sound into Music, Videos or a note: [Saving media](./media.md)), Undo, Back up and sync,
-  **Privacy** ([Privacy](./privacy.md): ads and trackers blocked, cookie pop-ups refused, trackers in
-  other apps), Settings, Help.
+- **≡**: formicaria's options, kept short: search your notes, Undo, Back up and sync, Settings
+  (with **Privacy** in it: [Privacy](./privacy.md)), Help.
+- **A web page in front has its own row above it**: its address (press it to type another, or a
+  search), **↻**, **⤓** when the page has a video or a sound (save it into Music, Videos or a note:
+  [Saving media](./media.md)), **⋮** (**Save this page** as a note of its own, **Save media**, **This
+  site's privacy**), and **🔥** at the right end: forget the web's data and close its tabs, after one
+  question ([Forget web data](./privacy.md#forget-web-data-)).
+- **Hold a video, a sound or an image** on a page: **Save this video** (or sound), or for an image
+  **Bring the image into your note** and **Save media from this page**.
 - **Your tabs**, side by side in one row: each is one thing, a feature (Notes, Tasks, Agenda, Food
   journal, Fitness, Health, Music), a note, or a web page. Tap one to go to it; **×** on the tab in
   front closes it. Slide the row to see more.

@@ -3,8 +3,9 @@
 Each of formicaria's protections is a switch you can turn on and off, on the phone and on the
 computer. They are kept per device: your phone and your computer each have their own.
 
-**Where:** ≡ → **Privacy** on the phone, the ant's **Privacy** in formicaria's browser on a computer,
-and **Settings → Privacy** on both.
+**Where:** **Settings → Privacy**, on the phone and the computer. With a web page in front on the
+phone, its row's **⋮ → This site's privacy** shows what was blocked there and turns its protections
+off or keeps it signed in.
 
 ## The switches
 
@@ -32,8 +33,8 @@ and its subdomains. The sites are listed in the sheet, each with **Protect again
 and history on this device, after asking, as DuckDuckGo's fire button does. formicaria's own tabs,
 your notes, the files you kept, and formicaria's own settings stay.
 
-- **Where:** at the right end of the tab row in formicaria's browser, next to ⚙ (on every tab); ≡ →
-  **🔥 Forget web data** on the phone; and at the foot of the Privacy sheet on both.
+- **Where:** at the right end of the tab row in formicaria's browser, next to ⚙ (on every tab); on the
+  phone, **🔥** at the right end of a web page's row; and in Settings → Privacy on both.
 - **On a computer** every web tab closes, and a private window too. The closed tabs are not offered
   again by Ctrl+Shift+T. **On the phone** every page tab closes.
 - **Kept signed in** (DuckDuckGo calls it *Fireproof*): the sites you list keep their sign-in, meaning

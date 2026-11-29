@@ -48,6 +48,11 @@ return (() => {
   const out = [];
   for (const el of document.querySelectorAll(SEL)) {
     if (!visible(el) || el.closest('[aria-hidden="true"], .sr-only, .visually-hidden')) continue;
+    // **A rolling strip is reached by rolling** (the phone's roller of open tabs, 2026-11-29): its
+    // neighbours peek at the edges, overlapping and cut, and are brought to the middle by a roll, as a
+    // scrolled box's content is by a scroll. The item in front (`.on`) must be whole and uncovered.
+    const rolls = el.closest('[data-rolls]');
+    if (rolls && !el.closest('[data-rolls] .on')) continue;
     const r = el.getBoundingClientRect();
     // **Behind an open dialog** (a sheet over the screen, 2026-11-25): out of use by design, so neither
     // covered nor unreachable; the dialog's own controls are what is checked.

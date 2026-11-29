@@ -75,8 +75,7 @@ function draw() {
         '🕶',
       ),
     );
-    list.append(row('Privacy', () => openPath('/f/privacy'), '', '🛡'));
-    list.append(row('Settings', () => openPath('/f/settings'), '', '⚙'));
+    // **Lean** (the owner, 2026-11-29): Settings is ⚙ at the tab row's right end, and Privacy is in it.
     list.append(row('Help', () => openPath('/manual/'), '', '?'));
     return;
   }

@@ -129,15 +129,24 @@ export function listen(host: PageHost): () => void {
   // What a page says of itself (its title, where it went): the tab is named by it, and comes back
   // at that address. A saved copy stays the saved copy.
   const onPage = (e: Event) => {
-    const d = (e as CustomEvent<{ id: string; title?: string; url?: string }>).detail;
+    const d = (e as CustomEvent<{ id: string; title?: string; url?: string; media?: boolean }>)
+      .detail;
     const p = d && host.panes().find((x) => x.id === d.id && x.kind === 'page');
     if (!p) return;
     const patch: Partial<Pane> = {};
+    if (typeof d.media === 'boolean' && d.media !== !!p.pageMedia) patch.pageMedia = d.media;
     if (d.title && d.title !== p.pageTitle) patch.pageTitle = d.title;
     if (d.url && d.url !== p.url && !p.url?.startsWith('fmsaved:')) patch.url = d.url;
     if (Object.keys(patch).length) host.change(p.id, patch);
   };
   const onHtml = (e: Event) => void pageHtml(host, (e as CustomEvent<Html>).detail);
+  // **A long-pressed video, sound or image: Save media** (2026-11-29), for the page it was pressed on.
+  const onSaveMedia = (e: Event) => {
+    const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+    const at = host.panes().findIndex((x) => x.id === id);
+    if (at !== -1 && host.front()?.id !== id) host.select(at);
+    saveMedia(host);
+  };
   const onPrivacy = (e: Event) => {
     const d = (e as CustomEvent<{ id: string } & Counts>).detail;
     if (d?.id) host.counts(d.id, d);
@@ -181,6 +190,7 @@ export function listen(host: PageHost): () => void {
     ['fm-page-privacy', onPrivacy],
     ['fm-page-open', onOpen],
     ['fm-page-back', onBack],
+    ['fm-page-save-media', onSaveMedia],
   ];
   for (const [n, f] of events) window.addEventListener(n, f);
   return () => {

@@ -6,8 +6,9 @@ YouTube video in it offers that video.
 
 **Where:** on a computer, the ant at the left end of the tab row → **Save media on this page**, the
 address bar's bring-in button → **Save media…** on a video or music page, or right-click a page, a
-video or a sound → **Save media in formicaria…**; on the phone, ≡ → **Save media** while a web page is in
-front.
+video or a sound → **Save media in formicaria…**; on the phone, **⤓** on the page's row (it appears
+when the page has a video or a sound), hold the video or sound → **Save this video**, or the page row's
+**⋮ → Save media**.
 
 ## Choosing
 

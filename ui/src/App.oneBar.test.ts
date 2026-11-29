@@ -157,7 +157,8 @@ it('a web page in front can be saved whole, from ≡', async () => {
       new CustomEvent('fm-page-open', { detail: { url: 'https://example.org/news/ants' } }),
     );
     await waitFor(() => expect(tabNames().some((n) => /example\.org/.test(n ?? ''))).toBe(true));
-    await fireEvent.click(screen.getByRole('button', { name: "formicaria's options" }));
+    // On the page's own row (2026-11-29), not in ≡.
+    await fireEvent.click(screen.getByRole('button', { name: "this page's options" }));
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Save this page' }));
     expect(await screen.findByText(/Saved “Ants march on” in your notes/)).toBeTruthy();
   } finally {
@@ -165,7 +166,7 @@ it('a web page in front can be saved whole, from ≡', async () => {
   }
 });
 
-it('≡ → Privacy opens the switches for the page in front', async () => {
+it('the page row’s ⋮ → This site’s privacy opens the switches for the page in front; ≡ has no Privacy', async () => {
   const g = globalThis as Record<string, unknown>;
   g.__fmPage = { show: () => {}, hide: () => {}, close: () => {}, privacy: () => {} };
   try {
@@ -175,7 +176,12 @@ it('≡ → Privacy opens the switches for the page in front', async () => {
     );
     await waitFor(() => expect(tabNames().some((n) => /news\.example/.test(n ?? ''))).toBe(true));
     await fireEvent.click(screen.getByRole('button', { name: "formicaria's options" }));
-    await fireEvent.click(screen.getByRole('menuitem', { name: 'Privacy' }));
+    // ≡ is lean (2026-11-29): Privacy is in Settings, and the page's are on its row.
+    for (const gone of ['Privacy', '🔥 Forget web data', 'Save this page', 'Save media'])
+      expect(screen.queryByRole('menuitem', { name: gone })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: "formicaria's options" }));
+    await fireEvent.click(screen.getByRole('button', { name: "this page's options" }));
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'This site’s privacy' }));
     const sheet = await screen.findByRole('dialog', { name: 'privacy' });
     expect(within(sheet).getByText('news.example')).toBeTruthy();
     expect(within(sheet).getByRole('switch', { name: 'Block trackers' })).toBeTruthy();
@@ -184,7 +190,7 @@ it('≡ → Privacy opens the switches for the page in front', async () => {
   }
 });
 
-it('≡ → 🔥 asks first, then closes every web tab and keeps the rest (2026-11-28)', async () => {
+it('🔥 on the page row asks first, then closes every web tab and keeps the rest (2026-11-29)', async () => {
   const g = globalThis as Record<string, unknown>;
   const closed: string[] = [];
   g.__fmPage = {
@@ -198,9 +204,12 @@ it('≡ → 🔥 asks first, then closes every web tab and keeps the rest (2026-
     for (const url of ['https://news.example/story', 'https://shop.example/cart'])
       window.dispatchEvent(new CustomEvent('fm-page-open', { detail: { url } }));
     await waitFor(() => expect(tabNames().filter((n) => /\.example/.test(n ?? '')).length).toBe(2));
-    await fireEvent.click(screen.getByRole('button', { name: "formicaria's options" }));
-    await fireEvent.click(screen.getByRole('menuitem', { name: '🔥 Forget web data' }));
+    // Each page tab has its own row (one is out of sight); either asks the same.
+    await fireEvent.click(screen.getAllByRole('button', { name: 'forget web data' })[0]);
     const sheet = await screen.findByRole('dialog', { name: 'privacy' });
+    expect(within(sheet).getByRole('heading', { name: 'Forget web data' })).toBeTruthy();
+    // Only the question: the switches stay in Settings.
+    expect(within(sheet).queryByRole('switch', { name: 'Block trackers' })).toBeNull();
     await fireEvent.click(within(sheet).getByRole('button', { name: 'Forget them' }));
     await waitFor(() => expect(closed.length).toBe(2));
     expect(tabNames().some((n) => /\.example/.test(n ?? ''))).toBe(false);
@@ -239,7 +248,7 @@ it('≡ → Save media lists the page’s embedded video and what it fetched', a
       new CustomEvent('fm-page-open', { detail: { url: 'https://news.example/ants' } }),
     );
     await waitFor(() => expect(tabNames().some((n) => /news\.example/.test(n ?? ''))).toBe(true));
-    await fireEvent.click(screen.getByRole('button', { name: "formicaria's options" }));
+    await fireEvent.click(screen.getByRole('button', { name: "this page's options" }));
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Save media' }));
     const sheet = await screen.findByRole('dialog', { name: 'save media' });
     expect(within(sheet).getByRole('radio', { name: 'YouTube video: Leafcutters' })).toBeTruthy();
@@ -341,6 +350,46 @@ it('a saved page’s copy opens in a page tab on the phone', async () => {
       expect(tabNames().some((n) => /A copy of the page as it was saved/.test(n ?? ''))).toBe(true),
     );
     a.remove();
+  } finally {
+    delete g.__fmPage;
+  }
+});
+
+it('⤓ appears on the page row only once the page has fetched media, and asks for its media (2026-11-29)', async () => {
+  const g = globalThis as Record<string, unknown>;
+  const asked: string[] = [];
+  g.__fmPage = {
+    show: () => {},
+    hide: () => {},
+    close: () => {},
+    privacy: () => {},
+    html: (id: string) => asked.push(id),
+  };
+  try {
+    render(App);
+    window.dispatchEvent(
+      new CustomEvent('fm-page-open', { detail: { url: 'https://videos.example/watch' } }),
+    );
+    await waitFor(() => expect(tabNames().some((n) => /videos\.example/.test(n ?? ''))).toBe(true));
+    expect(screen.queryByRole('button', { name: 'save media from this page' })).toBeNull();
+    // The page's id, as the shell knows it: the workspace the app keeps.
+    const id = await waitFor(() => {
+      const w = JSON.parse(localStorage.getItem('fm-workspace') ?? '{}') as {
+        panes?: { id: string; kind: string }[];
+      };
+      const p = w.panes?.find((x) => x.kind === 'page');
+      expect(p).toBeTruthy();
+      return p!.id;
+    });
+    window.dispatchEvent(new CustomEvent('fm-page', { detail: { id, media: true } }));
+    const save = await screen.findByRole('button', { name: 'save media from this page' });
+    await fireEvent.click(save);
+    expect(asked.length).toBe(1);
+    // A new page in the tab, with no media yet: ⤓ goes.
+    window.dispatchEvent(new CustomEvent('fm-page', { detail: { id, media: false } }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'save media from this page' })).toBeNull(),
+    );
   } finally {
     delete g.__fmPage;
   }

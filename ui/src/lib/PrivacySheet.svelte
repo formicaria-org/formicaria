@@ -12,6 +12,7 @@
     computer = false,
     vpn = false,
     askFire = false,
+    only,
   }: {
     /** The site of the web page in front, when there is one. */
     site?: string;
@@ -21,8 +22,10 @@
     computer?: boolean;
     /** The phone build can block trackers in other apps (the F-Droid build). */
     vpn?: boolean;
-    /** Opened from 🔥 (the phone's ≡): the question to forget comes first, asked at once. */
+    /** Opened from 🔥 (the phone's page row): the question to forget comes first, asked at once. */
     askFire?: boolean;
+    /** `fire`: only the question, as DuckDuckGo's fire button asks it; the rest is in Settings. */
+    only?: 'fire';
   } = $props();
 
   const p = $derived(privacy());
@@ -180,6 +183,12 @@
 <section class="privacy" aria-label="privacy">
   {#if !p}
     <p class="muted">{privacyError() || 'Reading this device’s settings…'}</p>
+  {:else if only === 'fire'}
+    {@render fireBlock()}
+    <p class="muted kept-note">
+      {kept.length ? '' : 'No site is kept signed in. '}Which sites stay signed in, and forgetting
+      when closing: Settings → Privacy.
+    </p>
   {:else}
     {#if askFire}{@render fireBlock()}{/if}
     {#if host}

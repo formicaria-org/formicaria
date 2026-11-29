@@ -79,6 +79,8 @@
     onclose: () => void;
     /** The note a page item brings its selection into (`PageItem`). */
     pageTarget?: () => { id: string; title: string } | null;
+    /** The page row's actions (save, save media, this site's privacy, 🔥), from the app. */
+    pageActions?: import('./PageItem.svelte').PageActions | null;
     onfocus: () => void;
     /// **Does this pane wear its own header?** Only when several are tiled: then you need names to
     /// tell them apart, a handle to reorder them, and controls that say which pane they belong to.
@@ -121,6 +123,7 @@
     onresize,
     onclose,
     pageTarget = () => null,
+    pageActions = null,
     onfocus,
     headed,
     addSignal = 0,
@@ -486,7 +489,7 @@
         <p class="pane-empty">No note.</p>
       {/if}
     {:else if drawnPane.kind === 'page'}
-      <PageItem pane={drawnPane} target={pageTarget} />
+      <PageItem pane={drawnPane} target={pageTarget} actions={pageActions} />
     {:else if drawnPane.kind === 'board' || (drawnPane.kind === 'view' && board)}
       {#if board}
         <Board

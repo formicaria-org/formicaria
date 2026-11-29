@@ -23,12 +23,8 @@
     onopennote,
     onsettings,
     onhelp,
-    onprivacy,
-    onfire,
     onbackup,
     onundo,
-    onsavepage,
-    onsavemedia,
     roller = false,
   }: {
     panes: Pane[];
@@ -44,16 +40,11 @@
     onopennote: (id: string) => void;
     onsettings: () => void;
     onhelp: () => void;
-    /** ≡ → Privacy: the switches, and what they did on the page in front. */
-    onprivacy?: () => void;
-    /** ≡ → 🔥 Forget web data (the phone, 2026-11-28): asks, then closes the web's tabs and forgets. */
-    onfire?: () => void;
+    // **≡ is lean** (the owner, 2026-11-29: *"it should be lean, what should fall into setting should
+    // go there and other buttons should be readily available when applicable"*): Privacy is in
+    // Settings; a page's Save, Save media, its site's privacy and 🔥 are on the page's own row.
     onbackup: () => void;
     onundo: () => void;
-    /** A web page is in front: *Save this page* (its article, in a note of its own). */
-    onsavepage?: () => void;
-    /** A web page is in front: *Save media* (its video or sound, into Music, Videos or a note). */
-    onsavemedia?: () => void;
     /** **The roller** (`roller.ts`): the open items on an arc, rolled with the thumb (the phone). */
     roller?: boolean;
   } = $props();
@@ -177,20 +168,8 @@
             >{h.title}</button
           >
         {/each}
-        {#if onsavepage}
-          <button type="button" role="menuitem" onclick={act(onsavepage)}>Save this page</button>
-        {/if}
-        {#if onsavemedia}
-          <button type="button" role="menuitem" onclick={act(onsavemedia)}>Save media</button>
-        {/if}
         <button type="button" role="menuitem" onclick={act(onundo)}>Undo</button>
         <button type="button" role="menuitem" onclick={act(onbackup)}>Back up and sync</button>
-        {#if onprivacy}
-          <button type="button" role="menuitem" onclick={act(onprivacy)}>Privacy</button>
-        {/if}
-        {#if onfire}
-          <button type="button" role="menuitem" onclick={act(onfire)}>🔥 Forget web data</button>
-        {/if}
         <button type="button" role="menuitem" onclick={act(onsettings)}>Settings</button>
         <button type="button" role="menuitem" onclick={act(onhelp)}>Help</button>
       </div>
@@ -199,6 +178,7 @@
   {#if roller}
     <ul
       class="roller"
+      data-rolls
       class:live={roll?.axis === 'x'}
       aria-label="open tabs"
       onpointerdown={rollStart}
