@@ -309,7 +309,7 @@ jobs:
       # OS's warning **before** they can open any of it, so on the near side of the download our
       # documentation is unreachable by construction. This body is the only place words reach them
       # at that moment. `generate_release_notes` still appends the changelog underneath.
-      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           files: dist/*
           generate_release_notes: true
