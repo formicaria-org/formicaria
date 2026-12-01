@@ -676,7 +676,7 @@
       {/each}
     {/each}
   {:else if !failed}
-    <p class="none">Loading…</p>
+    <p class="none slow-only">Loading…</p>
   {/if}
 </div>
 

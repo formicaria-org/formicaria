@@ -617,7 +617,7 @@
     }}
   >
     {#if !def}
-      <p class="wait">Loading…</p>
+      <p class="wait slow-only">Loading…</p>
     {:else if def.add === 'health'}
       <HealthScreen
         {def}

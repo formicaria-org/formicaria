@@ -186,6 +186,15 @@ else
     echo "  (skip: ui/src/renderers does not exist yet)"
 fi
 
+echo "[check] a \"Loading…\" shows only when the wait is slow..."
+# Each step between views drew "Loading…" for the moment a read took, a flash before the page
+# (2026-12-01). The `slow-only` class (`app.css`) holds it back half a second; a new one without it
+# brings the flash back.
+if grep -RnE '>Loading…<' ui/src --include=*.svelte | grep -v 'slow-only'; then
+    echo "  FAIL: a \"Loading…\" without class=\"slow-only\" flashes on every quick read."
+    fail=1
+fi
+
 echo "[check] no unaudited HTML sink in the UI (note bodies are untrusted in a shared vault)..."
 # A note body arrives from collaborators through the `.md` merge driver, so any `innerHTML`/
 # `{@html}` is a stored-XSS sink. There are exactly three legitimate ones, all in render.ts and all

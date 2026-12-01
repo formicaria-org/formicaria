@@ -1,3 +1,31 @@
+<script lang="ts" module>
+  import type { HomeDoc as Doc } from '../lib/home';
+  import type {
+    ObjectMeta as Meta,
+    SectionSummary as Summary,
+    ViewInfo as Info,
+  } from '../lib/types';
+  /** **The Home last drawn, kept while the app is open** (2026-12-01). Coming back to Home drew the
+   *  Home generated from use until the person's own was read — another Home for a moment, then
+   *  theirs. Now the last one is drawn at once and the read only refreshes it; before any read
+   *  (the app just opened) no card is drawn rather than the wrong ones. */
+  type Seen = {
+    summary: Summary[];
+    recent: Meta[];
+    agenda: Meta[];
+    pinned: Meta[];
+    views: Info[];
+    paired: boolean;
+    rows: Record<string, Meta[]>;
+    notes: Record<string, { id: string; title: string; body: string } | null>;
+    home: { id: string; version: string } | null;
+    doc: Doc;
+    year: Summary[];
+    toReview: Meta[];
+  };
+  let lastHome: Seen | null = null;
+</script>
+
 <script lang="ts">
   // **Home: a glance, a journal, cards** (`unifying-home-research-2026-11-22.md` §12, 2026-11-23).
   // The owner: Home should give *"a quick glance on the current status, and the user selects what
@@ -62,17 +90,22 @@
   const sections = sectionsJson as Section[];
   const sectionOf = (key: string) => sections.find((s) => s.key === key);
 
-  let summary = $state<SectionSummary[]>([]);
-  let recent = $state<ObjectMeta[]>([]);
-  let agenda = $state<ObjectMeta[]>([]);
-  let pinned = $state<ObjectMeta[]>([]);
-  let views = $state<ViewInfo[]>([]);
-  let paired = $state(false);
+  const was = lastHome;
+  /** Whether Home has been read once in this app (else no card is drawn: see `lastHome`). */
+  let loaded = $state(!!was);
+  let summary = $state<SectionSummary[]>(was?.summary ?? []);
+  let recent = $state<ObjectMeta[]>(was?.recent ?? []);
+  let agenda = $state<ObjectMeta[]>(was?.agenda ?? []);
+  let pinned = $state<ObjectMeta[]>(was?.pinned ?? []);
+  let views = $state<ViewInfo[]>(was?.views ?? []);
+  let paired = $state(was?.paired ?? false);
   /** What each card that reads for itself has read, by its ref. */
-  let rows = $state<Record<string, ObjectMeta[]>>({});
-  let notes = $state<Record<string, { id: string; title: string; body: string } | null>>({});
-  let home = $state<{ id: string; version: string } | null>(null);
-  let doc = $state<HomeDoc>({ cards: [], text: '' });
+  let rows = $state<Record<string, ObjectMeta[]>>(was?.rows ?? {});
+  let notes = $state<Record<string, { id: string; title: string; body: string } | null>>(
+    was?.notes ?? {},
+  );
+  let home = $state<{ id: string; version: string } | null>(was?.home ?? null);
+  let doc = $state<HomeDoc>(was?.doc ?? { cards: [], text: '' });
   let editing = $state(false);
   let saveError = $state('');
   let narrow = $state(false);
@@ -128,17 +161,19 @@
       : { top: 0, bottom: 0, left: 0, right: 0 };
   }
   /** A year of each section's notes, by when they were made: for heatmaps only. */
-  let year = $state<SectionSummary[]>([]);
+  let year = $state<SectionSummary[]>(was?.year ?? []);
   /** Notes whose review day has come (`reviews`), for *To review*. */
-  let toReview = $state<ObjectMeta[]>([]);
+  let toReview = $state<ObjectMeta[]>(was?.toReview ?? []);
   /** Open a note to review: in Recall (`review.ts`). */
   function openReview(id: string) {
     expectRecall(id);
     onopen(id);
   }
 
-  /** The cards shown: the person's, or the generated ones while nothing is set up. */
-  const cards = $derived(doc.cards.length ? doc.cards : generated(summary, toReview.length > 0));
+  /** The cards Home holds: the person's, or the generated ones while nothing is set up. */
+  const chosen = $derived(doc.cards.length ? doc.cards : generated(summary, toReview.length > 0));
+  /** The cards shown: none until Home has been read, so the generated ones never stand in. */
+  const cards = $derived(loaded ? chosen : []);
   const set = $derived(doc.cards.length > 0);
   const placed = $derived(layout(cards, narrow));
   /** The wide grid's boxes, with what is being moved or resized where it would go. */
@@ -175,13 +210,32 @@
     home = h ? { id: h.id, version: h.version } : null;
     doc = h?.doc ?? { cards: [], text: '' };
     await fill();
+    if (gen !== readGen) return;
+    loaded = true;
+    remember();
+  }
+  function remember() {
+    lastHome = $state.snapshot({
+      summary,
+      recent,
+      agenda,
+      pinned,
+      views,
+      paired,
+      rows,
+      notes,
+      home,
+      doc,
+      year,
+      toReview,
+    }) as Seen;
   }
   /** Each card that shows notes of its own reads them: a board, a section, a view, a note. */
   async function fill() {
     const next: Record<string, ObjectMeta[]> = {};
     const nextNotes: typeof notes = {};
     await Promise.all(
-      cards.map(async (c) => {
+      chosen.map(async (c) => {
         const [fam, arg] = [c.ref.split(':')[0], c.ref.slice(c.ref.indexOf(':') + 1)];
         if (fam === 'board') next[c.ref] = await ipc.sectionNotes(arg, 500).catch(() => []);
         else if (fam === 'section') next[c.ref] = await ipc.sectionNotes(arg, 20).catch(() => []);
@@ -197,7 +251,7 @@
     for (const k of Object.keys(next)) next[k] = next[k].filter((n) => shownVault(n.vault));
     rows = next;
     notes = nextNotes;
-    if (cards.some((c) => c.ref.startsWith('heat:')))
+    if (chosen.some((c) => c.ref.startsWith('heat:')))
       year = await ipc.sectionSummary(hiddenVaults(), 371).catch(() => []);
   }
 
@@ -246,6 +300,7 @@
       try {
         home = await saveHome(next, home);
         await fill();
+        remember();
       } catch (e) {
         // Back to what was shown, unless a newer change has replaced it since.
         if (mine === edits) doc = before;

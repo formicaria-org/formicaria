@@ -125,7 +125,12 @@
     }
   }
 
+  // **Ctrl+K, `/` and Find or do open the box over the page, on every page** (2026-12-01): the box in
+  // a view's bar is small, at the far end of a row that scrolls, and was not where the eye was —
+  // pressed from a view, the place to type could not be found. The one over the page answers them
+  // everywhere; the bar's own box is for clicking.
   onMount(() => {
+    if (inline) return;
     addEventListener('keydown', onKey, true);
     return () => removeEventListener('keydown', onKey, true);
   });

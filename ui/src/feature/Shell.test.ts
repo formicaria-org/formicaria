@@ -427,3 +427,30 @@ it('the note beside closes, or takes the full screen', async () => {
   await vi.waitFor(() => expect(location.pathname).toMatch(/^\/f\/note\//));
   expect(screen.queryByRole('complementary', { name: 'the note beside' })).toBeNull();
 });
+
+// 2026-12-01 (the owner: a step between views showed "Loading…", *"like a glitch before showing the
+// actual view"*). The next page is drawn unseen behind the current one and shown once its reads are
+// back: the page on screen goes from one view straight to the next, never through a wait.
+it('a step between views never shows a wait: the page goes from one view straight to the next', async () => {
+  history.replaceState(null, '', '/f/home');
+  render(Shell);
+  const rail = await screen.findByRole('navigation', { name: 'formicaria' });
+  await screen.findByRole('heading', { name: 'Home' });
+  const shown = () => {
+    const layers = document.querySelectorAll('.page > .layer:not(.coming)');
+    const els = layers.length ? [...layers] : [document.querySelector('.page')!];
+    return els.map((e) => e.textContent ?? '').join('');
+  };
+  const waits: string[] = [];
+  const watch = new MutationObserver(() => {
+    if (/Loading…/.test(shown())) waits.push(shown().slice(0, 80));
+  });
+  watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  await fireEvent.click(within(rail).getByRole('button', { name: /^Tasks/ }));
+  await vi.waitFor(() => expect(location.pathname).toBe('/f/group/Tasks'));
+  // Arrived: Home has gone, and nothing anywhere is still waiting.
+  await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Home' })).toBeNull());
+  await vi.waitFor(() => expect(document.body.textContent).not.toMatch(/Loading…/));
+  watch.disconnect();
+  expect(waits, 'a wait was on screen between the two views').toEqual([]);
+});

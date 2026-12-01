@@ -284,7 +284,7 @@
         </p>
       {/if}
     {:else if !failed}
-      <p class="says">Loading…</p>
+      <p class="says slow-only">Loading…</p>
     {/if}
   </div>
 </div>

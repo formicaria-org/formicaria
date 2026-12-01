@@ -824,3 +824,20 @@ body {
   color: var(--text);
   text-decoration: none;
 }
+
+/* **"Loading…" only when it is slow** (2026-12-01). Every step between views drew "Loading…" for the
+   moment the next one took to read — a flash of a different page before the right one, on a
+   computer where the read is usually done in far less than a glance. A wait shows only once it has
+   lasted half a second; before that the page's frame stays, empty, and the view simply arrives.
+   The delay is not motion, so the reduced-motion rule above leaves it alone. */
+.slow-only {
+  animation: fm-slow-only 1ms 500ms both;
+}
+@keyframes fm-slow-only {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}

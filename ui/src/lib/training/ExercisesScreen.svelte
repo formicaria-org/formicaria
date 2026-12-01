@@ -325,7 +325,7 @@
         </li>
       {/each}
     </ul>
-    {#if !lib && !failed}<p class="meta">Loading…</p>{/if}
+    {#if !lib && !failed}<p class="meta slow-only">Loading…</p>{/if}
   {/if}
 </div>
 

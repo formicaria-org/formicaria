@@ -4267,7 +4267,7 @@
       </section>
     {/if}
   {:else if !error}
-    <p class="loading">Loading…</p>
+    <p class="loading slow-only">Loading…</p>
   {/if}
   {#if cellEdit}
     <!-- Tap-to-edit a table cell: a single-line input overlaid on the cell, prefilled with its

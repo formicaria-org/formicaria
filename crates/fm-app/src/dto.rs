@@ -248,7 +248,7 @@ pub fn value_string(v: &PropertyValue) -> String {
 }
 
 fn preview(body: &str) -> String {
-    let line = body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+    let line = fm_model::first_line(body);
     let mut s: String = line.chars().take(140).collect();
     if line.chars().count() > 140 {
         s.push('…');

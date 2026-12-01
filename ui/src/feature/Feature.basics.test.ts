@@ -63,6 +63,23 @@ it('Ctrl+K and / open the search over a note’s page; Escape puts it away', asy
   expect(await screen.findByRole('dialog', { name: 'search notes' })).toBeTruthy();
 });
 
+// 2026-12-01: pressed from a view, Ctrl+K and Find or do went to the bar's small field at the far
+// end of a row that scrolls — the place to type could not be found. On every page they open the
+// same box over the page, as on Home and a note's page.
+it('on a view, Ctrl+K opens the search over the page, not the bar’s small field', async () => {
+  history.replaceState(null, '', '/f/group/Library');
+  render(Feature);
+  await screen.findByRole('searchbox', { name: 'search notes' });
+  expect(screen.queryByRole('dialog', { name: 'search notes' })).toBeNull();
+  await fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+  const box = await screen.findByRole('dialog', { name: 'search notes' });
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(
+      within(box).getByRole('searchbox', { name: 'search notes' }),
+    ),
+  );
+});
+
 it('a delete in a tab that closed is offered back, with Undo, on the tab in front', async () => {
   const id = await note('Old plan');
   const gone = (await mock.handle('delete', { id })) as { id: string; vault: string; file: string };

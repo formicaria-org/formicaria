@@ -2029,6 +2029,9 @@ Chinese words and the inside of compound words are found. What remains:
   keystroke; a phone has not been measured.
 - **No synonyms, typo tolerance or meaning** — `vitamin K` does not find *phylloquinone*. Plan: the
   research doc's S2–S5.
+- **A long first line is not a title** (2026-12-01, `decisions.md#seams`): an untitled note is ranked
+  by its first line only when it is at most 80 characters; a note named by a longer line ranks as a
+  body mention.
 
 ## Nutrient values — what is still missing (2026-10-29)
 

@@ -5,7 +5,7 @@
   // screen. Moving between places stays in the tab: the address changes (Back works) and the page is
   // drawn again, with no reload. The page itself is `Feature.svelte`, unchanged in what it does.
   import { foldRail, isFoldKey } from '../lib/railFold.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Feature from './Feature.svelte';
   import Rail from './Rail.svelte';
   import PlayerBar from '../lib/music/PlayerBar.svelte';
@@ -26,6 +26,31 @@
   import { asksAddress, openFind } from '../lib/features';
 
   let path = $state(location.pathname);
+  /** **The page on screen, and the one coming** (2026-12-01; the owner: a step between views showed
+   *  "Loading…" first, *"like a glitch before showing the actual view"*). The next page is drawn
+   *  behind the current one, unseen but already able to take focus, and takes its place once its
+   *  reads have come back (`ipc.whenSettled`), at most half a second later — then, if it is still
+   *  waiting, it shows its own wait. One page object each, kept by `n`, so the one prepared is the
+   *  one shown. */
+  type Layer = { n: number; path: string };
+  let layers = $state<Layer[]>([{ n: 0, path: location.pathname }]);
+  let made = 0;
+  async function arrive(p: string) {
+    const here = layers[0];
+    if (here.path === p) {
+      layers = [here];
+      return;
+    }
+    const next = { n: ++made, path: p };
+    layers = [here, next];
+    await tick();
+    await ipc.whenSettled(500);
+    if (layers[1]?.n === next.n) layers = [layers[1]];
+  }
+  $effect(() => {
+    const p = path;
+    untrack(() => void arrive(p));
+  });
   /** A note open beside the page (a wide screen), or none. */
   let item = $state<PaneT | null>(null);
   let wide = $state(true);
@@ -191,9 +216,11 @@
     </p>
   {/if}
   <main class="page">
-    {#key path}
-      <Feature {path} {go} onitem={openItem} />
-    {/key}
+    {#each layers as l, i (l.n)}
+      <div class="layer" class:coming={i > 0}>
+        <Feature path={l.path} {go} onitem={openItem} />
+      </div>
+    {/each}
   </main>
   <!-- The player, outside the page: a song keeps playing while you move between places (the
        parity list: it was the older frame's only). -->
@@ -261,6 +288,19 @@
     flex: 1;
     min-width: 0;
     overflow: auto;
+    position: relative;
+  }
+  .layer {
+    display: contents;
+  }
+  /* The page coming: drawn and laid out, unseen, untouchable by the pointer, under the one shown. */
+  .layer.coming {
+    display: block;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
   }
   .backup-note {
     position: fixed;

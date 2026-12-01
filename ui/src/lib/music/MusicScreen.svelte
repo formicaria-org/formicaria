@@ -508,7 +508,7 @@
       {#if failed}
         <p class="failed" role="alert">{failed}</p>
       {:else if !songs}
-        <p class="quiet">Loading…</p>
+        <p class="quiet slow-only">Loading…</p>
       {:else if !songs.length && tab !== 'playlists'}
         <div class="empty">
           <p>No songs yet.</p>

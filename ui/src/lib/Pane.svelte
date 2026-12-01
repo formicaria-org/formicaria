@@ -501,7 +501,7 @@
           {onstatus}
         />
       {:else}
-        <p class="pane-empty">Loading…</p>
+        <p class="pane-empty slow-only">Loading…</p>
       {/if}
       <!-- A saved view asking for the flat list. Until now `renderer: search` parsed, was accepted
            by the loader, and then drew as a Timeline — the one place the "a broken view names
@@ -527,13 +527,13 @@
             {onahead}
           />
         {:else}
-          <p class="pane-empty">Loading…</p>
+          <p class="pane-empty slow-only">Loading…</p>
         {/if}
       {/key}
     {:else if drawnPane.kind === 'view' && !drawnFeed}
       <!-- A view whose feed has not come. Falling through drew the timeline: "No notes yet", or
            someone's notes, for a moment on every step between views (2026-11-04). -->
-      <p class="pane-empty">Loading…</p>
+      <p class="pane-empty slow-only">Loading…</p>
     {:else if drawnPane.kind === 'home'}
       {#await import('../feature/HomeView.svelte') then { default: HomeView }}
         <HomeView go={(u) => ongo?.(u)} {onopen} />

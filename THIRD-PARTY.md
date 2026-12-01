@@ -508,7 +508,7 @@ ship inside the binary. Generated from the production dependency closure
 | crc-32 | 0.3.0 | Apache-2.0 |
 | crelt | 1.0.7 | MIT |
 | cross-env | 7.0.3 | MIT |
-| cross-spawn | 7.0.6 | MIT |
+| cross-spawn | 7.1.2 | MIT |
 | csstype | 3.2.3 | MIT |
 | cytoscape | 3.34.3 | MIT |
 | cytoscape-cose-bilkent | 4.1.0 | MIT |

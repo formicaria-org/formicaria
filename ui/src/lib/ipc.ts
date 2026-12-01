@@ -153,7 +153,30 @@ function nativeInvoke<T>(cmd: string, args: Record<string, unknown>): Promise<T>
   return shellInvoke<T>('fm', { cmd, args });
 }
 
+/** Commands this page is waiting on (`whenSettled`). */
+let flying = 0;
+
+/** **Resolves once this page has stopped waiting on the server** — no command in flight for two
+ *  frames running, so a read that leads to another (Home's cards after Home) counts as one wait —
+ *  or after `max` ms, whichever is first. The shell draws the next view behind the current one and
+ *  shows it when this resolves (2026-12-01): a step between views shows the view, not its loading. */
+export function whenSettled(max: number): Promise<void> {
+  return new Promise((done) => {
+    const stop = setTimeout(done, max); // also when frames are paused (a tab in the background)
+    let calm = 0;
+    const look = () => {
+      calm = flying === 0 ? calm + 1 : 0;
+      if (calm >= 2) {
+        clearTimeout(stop);
+        done();
+      } else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+}
+
 async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  flying++;
   try {
     const out = await transport<T>(cmd, args);
     reached();
@@ -170,6 +193,8 @@ async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promi
     if (e instanceof TypeError) missed();
     else reached();
     throw e;
+  } finally {
+    flying--;
   }
 }
 

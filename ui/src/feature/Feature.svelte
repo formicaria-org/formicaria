@@ -238,11 +238,6 @@
           : (here?.label ?? pane.viewName ?? pane.kind));
     document.title = `${name} — formicaria`;
   });
-  /** The pages with a bar of their own carry the search field in it; the others open it over the
-   *  page with Ctrl+K or `/` (`FindNotes.svelte`). */
-  const hasStrip = !['new', 'media', 'privacy', 'settings', 'note', 'home', 'today'].includes(
-    route.kind,
-  );
   /** *Recently deleted*, from the feature chooser (`DeletedPanel`, `decisions.md` 2026-10-09). */
   let deletedOpen = $state(false);
 
@@ -344,9 +339,7 @@
 
 <div class="feature">
   {#if !onitem}<UndoDelete onrestored={() => void read()} />{/if}
-  {#if !hasStrip}
-    <FindNotes onopen={openNote} />
-  {/if}
+  <FindNotes onopen={openNote} />
   {#if deletedOpen}
     <div class="sheet" role="dialog" aria-modal="true" aria-label="Recently deleted">
       {#await import('../lib/DeletedPanel.svelte') then { default: DeletedPanel }}

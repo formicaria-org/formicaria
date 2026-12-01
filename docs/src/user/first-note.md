@@ -46,12 +46,15 @@ There is no Edit button to look for.
 
 Two ways, and you will use both:
 
-**Search** — on a computer, the **Search notes** field at the top right of every page, or
-**Ctrl+K** (**⌘K** on a Mac) or **/** from any page, a note's included; on a phone, the box at the
-top of the **sidebar**. **Enter** opens the best match, and **Escape** puts the search away. It looks
+**Search** — on a computer, **Ctrl+K** (**⌘K** on a Mac), **/** or **Find or do** in the rail opens
+the search box in the middle of any page, a note's included; a view also has a **Search notes** field
+at the top right of its bar. On a phone, the box at the top of the **sidebar**. **Enter** opens the best match, and **Escape** puts the search away. It looks
 inside every note, not just titles, so
 searching for a phrase you half-remember works. The best matches come first: a note with your words
-in its title or tags before one that only mentions them. It finds part of a long word too
+in its title or tags before one that only mentions them, and a note named exactly what you typed
+first of all. A note without a title is ranked by its first line, as it is shown. The word itself
+counts more than a longer word that starts with it: *garden* finds a note about a garden before
+one about *gardening*. It finds part of a long word too
 (*beratung* finds *Ernährungsberatung*), and Chinese words anywhere in a sentence.
 
 ![Search results for "paper": the matching notes, each with its title, first line and

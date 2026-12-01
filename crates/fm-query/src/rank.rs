@@ -9,13 +9,49 @@
 //! score ranks every store and every vault alike.
 //!
 //! The score is an integer and needs no statistics over the collection: for each word of the search,
-//! **where** it is found (the title above a tag, above a property, above the body) and **whether it
-//! starts a word** there; a few more points for repeats in the body; a bonus when the whole search
-//! is found as written in the title or the body. Letters are compared with their accents folded
+//! **where** it is found (the title above a tag, above a property, above the body) and **how**: as a
+//! whole word, at the start of a longer one (`garden` in `gardening`), or inside one; a few more points
+//! for repeats in the body; a bonus when the whole search is found as written in the title or the
+//! body, and a larger one when it **is** the title.
+//!
+//! **The title is what the lists show as the title** (2026-12-01). A note is often left untitled
+//! and named by its first line; that line is drawn in the title's place, so it is ranked as the
+//! title too — before, a note named by its first line scored it as a body mention, below notes that
+//! merely held a longer word starting with the search in their title. A first line longer than [`TITLE_CHARS`] is a
+//! paragraph, not a name, and stays body. Letters are compared with their accents folded
 //! (`légumes` and `legumes` are one word), matching what the index already does. Chinese and Japanese
 //! text has no spaces, so there any occurrence counts as the start of a word.
 
-use fm_model::{Object, UNSEARCHED_KEYS};
+use fm_model::{first_line, Object, UNSEARCHED_KEYS};
+
+/// The longest first line still taken as a note's name when it has no title.
+pub const TITLE_CHARS: usize = 80;
+
+/// How a word of the search is found in a text.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Hit {
+    /// Inside a longer word (`beratung` in `ernährungsberatung`).
+    Inside,
+    /// At the start of a longer word (`garden` in `gardening`) — what a person still typing means.
+    Start,
+    /// The word itself.
+    Whole,
+}
+
+/// The title a note is ranked by: its own, or the first line it is shown by.
+fn title_of(obj: &Object) -> &str {
+    match obj.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => t,
+        None => {
+            let line = first_line(&obj.body).trim_start_matches(['#', '-', '*', '>', ' ']);
+            if line.chars().count() <= TITLE_CHARS {
+                line
+            } else {
+                ""
+            }
+        }
+    }
+}
 
 /// The relevance of `obj` to the search `text`. Zero when no word of it is found (a note the index
 /// matched on something this cannot see, such as a word only inside a link, still ranks — last).
@@ -24,7 +60,7 @@ pub fn relevance(text: &str, obj: &Object) -> u32 {
     if words.is_empty() {
         return 0;
     }
-    let title = fold(obj.title.as_deref().unwrap_or(""));
+    let title = fold(title_of(obj));
     let body = fold(&obj.body);
     let tags: Vec<String> = obj.tags.iter().map(|t| fold(t)).collect();
     let props: Vec<String> = obj
@@ -36,28 +72,24 @@ pub fn relevance(text: &str, obj: &Object) -> u32 {
 
     let mut score = 0u32;
     for w in &words {
-        let in_title = found(&title, w).map_or(0, |start| if start { 100 } else { 60 });
+        let in_title = found(&title, w).map_or(0, |h| tier(h, [50, 70, 100]));
         let in_tags = tags
             .iter()
-            .map(|t| {
-                if t == w {
-                    80
-                } else {
-                    found(t, w).map_or(0, |start| if start { 60 } else { 30 })
-                }
-            })
+            .map(|t| found(t, w).map_or(0, |h| tier(h, [30, 55, 80])))
             .max()
             .unwrap_or(0);
         let in_props = props
             .iter()
-            .map(|p| found(p, w).map_or(0, |start| if start { 40 } else { 20 }))
+            .map(|p| found(p, w).map_or(0, |h| tier(h, [20, 30, 40])))
             .max()
             .unwrap_or(0);
         score += in_title.max(in_tags).max(in_props) + in_body(&body, w);
     }
-    // The search as written, word for word, in order.
-    if words.len() > 1 {
-        let phrase = words.join(" ");
+    // The search as written, word for word, in order — or the whole title.
+    let phrase = words.join(" ");
+    if spaced(&title) == phrase {
+        score += 200;
+    } else if words.len() > 1 {
         if spaced(&title).contains(&phrase) {
             score += 150;
         } else if spaced(&body).contains(&phrase) {
@@ -77,44 +109,64 @@ pub(crate) fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Up to 30 points for the body: 10 for a word that starts there (5 if only inside a word), and 2
-/// for each further occurrence up to ten — so a note *about* the word gains on one that names it once,
-/// but no body outweighs a title.
+fn tier(h: Hit, [inside, start, whole]: [u32; 3]) -> u32 {
+    match h {
+        Hit::Inside => inside,
+        Hit::Start => start,
+        Hit::Whole => whole,
+    }
+}
+
+/// Up to 30 points for the body: 10 for the word itself (7 at the start of a longer word, 5 inside
+/// one), and 2 for each further occurrence of it up to ten — so a note *about* the word gains on one
+/// that names it once, but no body outweighs a title.
 fn in_body(body: &str, w: &str) -> u32 {
-    let (mut seen, mut any_start, mut from) = (0u32, false, 0);
+    let (mut seen, mut best, mut from) = (0u32, Hit::Inside, 0);
     while let Some(i) = body[from..].find(w) {
         let at = from + i;
-        any_start |= starts_word(body, at, w);
+        best = best.max(hit(body, at, w));
         seen += 1;
-        if seen == 11 && any_start {
+        if seen == 11 && best == Hit::Whole {
             break;
         }
         from = at + w.len();
     }
     match seen {
         0 => 0,
-        n => (if any_start { 10 } else { 5 }) + 2 * (n - 1).min(10),
+        n => tier(best, [5, 7, 10]) + 2 * (n - 1).min(10),
     }
 }
 
-/// Whether `w` is in `hay`, and if so whether some occurrence starts a word.
-fn found(hay: &str, w: &str) -> Option<bool> {
-    let mut any = false;
+/// How `w` is found in `hay` at its best, if at all.
+fn found(hay: &str, w: &str) -> Option<Hit> {
+    let mut best = None;
     let mut from = 0;
     while let Some(i) = hay[from..].find(w) {
         let at = from + i;
-        if starts_word(hay, at, w) {
-            return Some(true);
+        let h = hit(hay, at, w);
+        if h == Hit::Whole {
+            return Some(h);
         }
-        any = true;
+        best = best.max(Some(h));
         from = at + w.len();
     }
-    any.then_some(false)
+    best
 }
 
-fn starts_word(hay: &str, at: usize, w: &str) -> bool {
-    w.chars().next().is_some_and(is_cjk)
-        || hay[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric())
+/// How the occurrence of `w` at `at` sits in `hay`. Chinese and Japanese have no spaces, so there an
+/// occurrence is always the word itself.
+fn hit(hay: &str, at: usize, w: &str) -> Hit {
+    if w.chars().next().is_some_and(is_cjk) {
+        return Hit::Whole;
+    }
+    let boundary = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    if !boundary(hay[..at].chars().next_back()) {
+        Hit::Inside
+    } else if boundary(hay[at + w.len()..].chars().next()) {
+        Hit::Whole
+    } else {
+        Hit::Start
+    }
 }
 
 /// Text with every run of non-letters as one space, for the phrase test.
@@ -238,6 +290,53 @@ mod tests {
         let mut n = note("x", "", &[]);
         n.extra.insert("import_hash".into(), PropertyValue::Text("vitamin".into()));
         assert_eq!(relevance("vitamin", &n), 0);
+    }
+
+    /// A note named by its first line, as many are: `Garden` heads the search for `garden`, above notes
+    /// with the word only in a longer one (`gardener`), even in their title, and above a note that
+    /// mentions it often.
+    #[test]
+    fn an_untitled_note_is_ranked_by_its_first_line_as_its_title() {
+        let mut named = Object::new(Kind::Note, "Garden\n\n- tomatoes\n- basil, by the shed");
+        named.title = None;
+        let code = note("gardener_tools.py", &"import gardener\n".repeat(8), &[]);
+        let mentions = note("Reading", &"community garden, ".repeat(12), &[]);
+        let s = |o: &Object| relevance("garden", o);
+        assert!(s(&named) > s(&code), "{} {}", s(&named), s(&code));
+        assert!(s(&named) > s(&mentions), "{} {}", s(&named), s(&mentions));
+    }
+
+    #[test]
+    fn a_long_first_line_is_a_paragraph_not_a_title() {
+        let mut para = Object::new(
+            Kind::Note,
+            "Bread rises faster in a warm kitchen, yet a slow cold rise overnight gives it more flavour \
+             and a better crust.",
+        );
+        para.title = None;
+        let titled = note("Bread", "", &[]);
+        assert!(relevance("bread", &titled) > relevance("bread", &para));
+        assert!(relevance("bread", &para) > 0);
+    }
+
+    #[test]
+    fn the_word_itself_outranks_a_longer_word_it_starts() {
+        let whole = note("Garden plan", "", &[]);
+        let longer = note("Gardening notes", "", &[]);
+        assert!(relevance("garden", &whole) > relevance("garden", &longer));
+        let tag_whole = note("x", "", &["garden"]);
+        let tag_longer = note("x", "", &["gardening"]);
+        assert!(relevance("garden", &tag_whole) > relevance("garden", &tag_longer));
+        let body_whole = note("x", "a community garden", &[]);
+        let body_longer = note("x", "gardening", &[]);
+        assert!(relevance("garden", &body_whole) > relevance("garden", &body_longer));
+    }
+
+    #[test]
+    fn the_whole_title_outranks_a_title_containing_the_search() {
+        let exact = note("Garden", "", &[]);
+        let within = note("A walk through the botanical garden", "garden garden garden", &[]);
+        assert!(relevance("garden", &exact) > relevance("garden", &within));
     }
 
     #[test]

@@ -246,6 +246,13 @@ fn list_text(v: &[String]) -> PropertyValue {
     PropertyValue::List(v.iter().cloned().map(PropertyValue::Text).collect())
 }
 
+/// A note's first line: its first non-empty body line, trimmed. **What a note without a title is
+/// shown as** — the lists draw it in the title's place (`fm-app`'s `preview`), and search ranks it
+/// as the title (`fm-query`'s `relevance`), so the two cannot disagree about what the title is.
+pub fn first_line(body: &str) -> &str {
+    body.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("")
+}
+
 /// How an id-valued **property** spells a pointer at another note: `note:<ULID>`.
 ///
 /// Two reasons it is not a bare ULID, both learned the hard way.

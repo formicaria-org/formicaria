@@ -22,7 +22,7 @@ survives (the value of "we tried X, then Y" is the whole chain). Prune only exac
 The [overview.md](./overview.md) router sends you here by **subject**; find it below, then grep the
 heading. Retrieval is per-decision, never "load the whole 1,300-line log."
 
-- **`#seams`** (the compile-time invariants): ***Search ranks by relevance and finds words inside words*** (2026-10-29; read before changing `fm_query::relevance`, `Query::rank_by`, or how `FileStore` matches a `Text` term) · ***A backup on the network no longer holds the vault lock; a history lock keeps writers in line*** (2026-10-18; read before adding a dispatch arm that writes `.git`, or adding a command to `takes_history`'s saves) · ***Search reads a note's tags and properties*** (2026-10-15; read before changing `searchable_text` or `INDEX_SCHEMA`) · ***A reminder is the note's own date, said at its time*** (2026-10-13; read before storing a reminder, asking Android for an exact alarm, or keeping the desktop program alive in the background) · ***A barcode may be looked up, once, when the person asks*** (2026-10-12; read before adding any other request to Open Food Facts, sending anything back, or showing a score or a picture of theirs) · ***A tool is a deterministic command in a non-agent crate*** and ***a logged entry is a note with a reserved `log` property*** (2026-10-11; read before adding a command the assistant will call, a tracker, or an exclusion from the planning views) · ***A poisoned lock is recovered, not propagated*** ·
+- **`#seams`** (the compile-time invariants): ***Search ranks what a note is shown by as its title*** (2026-12-01; read before changing `title_of`, `first_line` or the hit tiers in `rank.rs`) · ***Search ranks by relevance and finds words inside words*** (2026-10-29; read before changing `fm_query::relevance`, `Query::rank_by`, or how `FileStore` matches a `Text` term) · ***A backup on the network no longer holds the vault lock; a history lock keeps writers in line*** (2026-10-18; read before adding a dispatch arm that writes `.git`, or adding a command to `takes_history`'s saves) · ***Search reads a note's tags and properties*** (2026-10-15; read before changing `searchable_text` or `INDEX_SCHEMA`) · ***A reminder is the note's own date, said at its time*** (2026-10-13; read before storing a reminder, asking Android for an exact alarm, or keeping the desktop program alive in the background) · ***A barcode may be looked up, once, when the person asks*** (2026-10-12; read before adding any other request to Open Food Facts, sending anything back, or showing a score or a picture of theirs) · ***A tool is a deterministic command in a non-agent crate*** and ***a logged entry is a note with a reserved `log` property*** (2026-10-11; read before adding a command the assistant will call, a tracker, or an exclusion from the planning views) · ***A poisoned lock is recovered, not propagated*** ·
   ***The vault lock is not held across a subprocess or a revwalk*** (read before adding a `dispatch`
   arm that shells out or walks git) · ***`Kind` is the second predicate that reaches SQL***
   (read before adding a pushdown — and before assuming `perf.rs` can see your change) ·
@@ -17352,3 +17352,47 @@ stands, nothing in it. **Permitted.** Nothing new ships but a check script (`ci/
    every step to `nav.popped`, as `App.svelte` always has; a step that stays on the same address (a
    menu's entry taken back) no longer closes the note beside.
 
+
+## 2026-12-01 — Search ranks what a note is shown by as its title; one search box over every page; Home and views arrive without a stand-in `#seams` `#ui`
+
+**Asked.** The owner, on four things in one sitting: pressed from a view, the place to type a search
+could not be found (it was the bar's small field, top right); a search for a word put an untitled
+note whose first line is that word far down (*"I often do not title the notes cause it gets its
+title from the first line"*); Home, pressed from a view, showed a default Home before theirs; and a
+step between views showed "Loading…" first, *"like a glitch before showing the actual view"*.
+
+**Measured** (locally, on a copy, nothing from it written here): the note named by its first line
+ranked far down, below notes whose title held a longer word starting with the search, because (a) an
+untitled note's first line scored as body (≤ 30) while a title scores 100, and (b) a word *starting*
+a longer word scored as the word itself.
+
+**Four questions.** `#seams` (*Search ranks by relevance…*, 2026-10-29) and `#ui`. Extends the
+relevance ruling; contradicts nothing. Nothing new ships (one CSS class, one check). **Permitted.**
+
+**Decided.**
+1. **The title search ranks by is the title the lists show.** No title → the first non-empty body
+   line (`fm_model::first_line`, which the lists' `preview` now uses too), when it is at most
+   `TITLE_CHARS` (80) characters; a longer first line is a paragraph and stays body.
+2. **Three ways a word is found, not two**: the word itself, the start of a longer word (`garden` in
+   `gardening`), inside one — in title, tag, property and body alike. Order kept: title > tag >
+   property > body.
+3. **The search *is* the title → +200**, so a note named exactly what was typed leads.
+4. `fm search` (CLI) ranks as the app does (it sorted by date, though `commands::search` said otherwise).
+5. **Ctrl+K, `/` and Find or do open the box over the page on every page.** The bar's field stays,
+   for clicking, and no longer listens for those keys.
+6. **Home is never drawn with another Home's cards.** The last Home read is kept while the app is
+   open and drawn at once; before the first read no card is drawn rather than the generated ones.
+7. **"Loading…" shows only once a wait passes half a second** (`.slow-only`, `app.css`); a CI check
+   fails on a bare one.
+8. **A step between views goes from one view straight to the next.** `Shell.svelte` draws the next
+   page behind the current one — laid out, unseen (`opacity: 0`, no pointer), able to take focus —
+   and swaps the two once `ipc.whenSettled` says no command has been in flight for two frames, at
+   most 500 ms after the step; past that the next page shows with its own wait. Each page is kept
+   by a number, so the page prepared is the page shown (no remount). For that half second both pages
+   are mounted: each listens for keys and changes, which is harmless because the one behind is gone
+   by the next keystroke anyone makes on purpose.
+
+**Also, the same day (`#toolchain`).** `pnpm audit` failed the gate on GHSA-ghv9-86vm-4v8m (critical,
+cross-spawn < 7.1.0, command injection on Windows when spawning batch files), reached only through
+Excalidraw's build-time `cross-env`. Lifted by an override to `^7.1.2` in `ui/pnpm-workspace.yaml`,
+as the 2026-10-09 security pins are; remove it once Excalidraw's tree is clean without it.

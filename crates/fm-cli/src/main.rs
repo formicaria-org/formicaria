@@ -250,13 +250,16 @@ fn main() -> Result<()> {
             let needle = query.join(" ");
             let q = Query {
                 filter: Filter::new().and(Predicate::Text(needle.clone())),
-                sort: vec![SortKey::desc("updated")], // results w/ timestamps: newest first
+                // The best answers first, as the app orders them; newest among equals.
+                sort: vec![SortKey::desc("updated")],
+                rank_by: Some(needle.clone()),
                 ..Default::default()
             };
             let r = store.query(&q)?;
             println!("{} match(es) for \"{needle}\":", r.total);
             for o in &r.rows {
-                println!("  {}  {}  {}", o.id, o.updated.date(), first_line(&o.body));
+                let title = o.title.as_deref().unwrap_or_else(|| first_line(&o.body));
+                println!("  {}  {}  {}", o.id, o.updated.date(), title);
             }
         }
         Cmd::Set { id, key, value } => {
