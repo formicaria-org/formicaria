@@ -30,13 +30,28 @@ $('what').textContent = [
 if (/\.zip$/i.test(p.name))
   ($('vault') as HTMLButtonElement).textContent = 'Keep in formicaria (songs go to Music)';
 
+const saying: Record<Where, string> = {
+  vault: 'Keeping it in formicaria…',
+  downloads: 'Saving it to your Downloads folder…',
+  folder: 'Opening the folder picker…',
+};
+
 let done = false;
 const go = (where: Where) => {
   if (done) return;
   done = true;
-  void browser.runtime
-    .sendMessage({ type: 'download-choice', where, p })
-    .finally(() => window.close());
+  // The press shows: the chosen button fills, the others step back, and a line says what happens,
+  // long enough to be seen before the window goes (the background answers at once).
+  $(where).classList.add('chosen');
+  $(where).setAttribute('aria-pressed', 'true');
+  $('row').classList.add('done');
+  for (const b of document.querySelectorAll('button')) b.disabled = true;
+  $('status').textContent = saying[where];
+  const seen = new Promise((r) => setTimeout(r, 450));
+  void Promise.allSettled([
+    browser.runtime.sendMessage({ type: 'download-choice', where, p }),
+    seen,
+  ]).then(() => window.close());
 };
 $('vault').onclick = () => go('vault');
 $('downloads').onclick = () => go('downloads');

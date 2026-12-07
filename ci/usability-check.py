@@ -15,6 +15,8 @@ profile of its own (never the owner's), against a real server with its own setti
 - **A keyboard user** — the new tab's field takes words and goes, without the mouse.
 - **Someone who counts on the protections** — the privacy test site (`ci/privacy_site.py`): trackers
   refused, GPC sent, tracking parts stripped, strict's fingerprinting protection, encrypted lookups.
+- **Someone downloading a whole dataset** — a zip the site builds as it sends must arrive whole
+  through the download question, kept in Downloads or in formicaria, and the pressed choice shows.
 - **Someone who just updated** — the browser still holds the previous release's kit; at the first
   start the new kit must be in place, Settings in the tab row, nothing waiting for another restart.
 
@@ -2391,6 +2393,156 @@ def researcher(ff: Path, work: Path) -> None:
     bc.stop(ff)
 
 
+DL_PORT = 8794
+
+
+def serve_streamed_zips(payload: bytes):
+    """**A site that builds its download as it sends it** (a repository's "Download all"): no length,
+    no byte ranges, the bytes in slow pieces. A pause before the first byte cannot be resumed from
+    such a download — the failure `decisions.md` 2026-12-07 removed."""
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            if self.path == "/dl.html":
+                body = (b"<!doctype html><title>Repository</title>"
+                        b"<a id=first href='/files/first.zip'>Download all</a> "
+                        b"<a id=kept href='/files/kept.zip'>Download all</a>")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            name = self.path.rsplit("/", 1)[-1]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", f"attachment; filename={name}")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            step = 16384
+            try:
+                for i in range(0, len(payload), step):
+                    piece = payload[i:i + step]
+                    self.wfile.write(f"{len(piece):x}\r\n".encode() + piece + b"\r\n")
+                    self.wfile.flush()
+                    time.sleep(0.15)
+                self.wfile.write(b"0\r\n\r\n")
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the browser let this copy go (Keep in formicaria fetches its own)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", DL_PORT), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def downloader(ff: Path, work: Path) -> None:
+    """**A download from a site that builds it as it sends** (the owner, 2026-12-07: a "Download all"
+    failed in formicaria's browser and worked in plain Firefox, and a pressed choice showed nothing).
+    Firefox's own download must arrive whole while the question is open; *Downloads folder* leaves it
+    to Firefox; *Keep in formicaria* makes the note and takes the copy out of Downloads; the pressed
+    button shows it was pressed."""
+    import io
+    import random
+    import zipfile
+    who = "someone downloading a whole dataset"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
+        z.writestr("readme.txt", "An invented dataset of ant trails.\n")
+        z.writestr("trails.bin", random.Random(7).randbytes(300_000))
+    payload = buf.getvalue()
+    folder = work / "downloads-check"
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True)
+    srv = serve_streamed_zips(payload)
+    m = launch(ff, work / "profile-downloads", "about:blank",
+               f'user_pref("browser.download.dir", "{folder}");\n'
+               'user_pref("browser.download.folderList", 2);\n'
+               'user_pref("browser.download.useDownloadDir", true);\n'
+               'user_pref("browser.download.always_ask_before_handling_new_types", false);\n')
+
+    def handles() -> list:
+        hs = m.cmd("WebDriver:GetWindowHandles")
+        return hs["value"] if isinstance(hs, dict) else hs
+
+    try:
+        time.sleep(4)
+        goto(m, f"http://localhost:{DL_PORT}/dl.html", 2)
+        page = m.cmd("WebDriver:GetWindowHandle")
+        page = page["value"] if isinstance(page, dict) else page
+        for link, choice in (("first", "downloads"), ("kept", "vault")):
+            name = f"{link}.zip"
+            content(m, f"document.getElementById('{link}').click(); return 1;")
+            question = None
+            for _ in range(30):
+                time.sleep(0.5)
+                for h in handles():
+                    if h == page:
+                        continue
+                    try:
+                        m.cmd("WebDriver:SwitchToWindow", {"handle": h})
+                        if "choose.html" in m.cmd("WebDriver:GetCurrentURL")["value"]:
+                            question = h
+                            break
+                    except RuntimeError:
+                        continue
+                if question:
+                    break
+            check(who, f"{name}: the question asks where it goes", bool(question))
+            if not question:
+                m.cmd("WebDriver:SwitchToWindow", {"handle": page})
+                continue
+            pressed = content(m, f"""document.getElementById('{choice}').click();
+                const b = document.getElementById('{choice}');
+                return {{ chosen: b.classList.contains('chosen'), others: [...document.querySelectorAll('button')]
+                  .filter((x) => x !== b).every((x) => x.disabled), said: document.getElementById('status')?.textContent || '' }};""")
+            check(who, f"{name}: the pressed choice shows, and says what happens",
+                  pressed.get("chosen") is True and pressed.get("others") is True and bool(pressed.get("said")), str(pressed))
+            time.sleep(2)
+            check(who, f"{name}: the question closes by itself", question not in handles())
+            m.cmd("WebDriver:SwitchToWindow", {"handle": page})
+            if choice == "downloads":
+                f = folder / name
+                for _ in range(60):
+                    if f.exists() and f.stat().st_size == len(payload) and not list(folder.glob("*.part")):
+                        break
+                    time.sleep(0.5)
+                check(who, f"{name}: Downloads folder — the whole file arrives",
+                      f.exists() and f.read_bytes() == payload,
+                      f"in the folder: {[(p.name, p.stat().st_size) for p in folder.iterdir()]}, served {len(payload)}")
+            else:
+                note = None
+                for _ in range(60):
+                    note = next((p for p in (work / "vault").rglob("*.md")
+                                 if name in p.read_text(errors="replace") and "localhost" in p.read_text(errors="replace")), None)
+                    if note:
+                        break
+                    time.sleep(0.5)
+                check(who, f"{name}: Keep in formicaria — a note holds it", bool(note))
+                gone = False
+                for _ in range(20):
+                    gone = not (folder / name).exists() and not list(folder.glob(f"{link}*"))
+                    if gone:
+                        break
+                    time.sleep(0.5)
+                check(who, f"{name}: Keep in formicaria — nothing left in Downloads", gone,
+                      f"in the folder: {[p.name for p in folder.iterdir()]}")
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the browser still open", False, repr(e)[:200])
+    finally:
+        srv.shutdown()
+    bc.stop(ff)
+
+
 def main() -> None:
     work = bc.CACHE / "usability"
     bc.run(["pnpm", "-C", "ui", "build"], stdout=subprocess.DEVNULL)
@@ -2452,6 +2604,7 @@ def main() -> None:
             "researcher": lambda: researcher(ff, work),
             "pdf-reader": lambda: reading_pdfs(ff, work),
             "page-reader": lambda: reading_a_web_page(ff, work),
+            "downloads": lambda: downloader(ff, work),
         }
         # `FM_USABILITY_ONLY=media` runs one while working on it; a release runs them all.
         only = os.environ.get("FM_USABILITY_ONLY", "").split(",")

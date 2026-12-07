@@ -2,9 +2,17 @@
 // vault, but there should be an option that is on by default every time … only one copy, the user can
 // select the location."*
 //
-// So every download from a web page pauses at once and asks: **Keep in formicaria** (the default, the
-// button that has the focus), **Downloads folder**, or **Choose a folder…**. One copy, always: kept in
-// formicaria, it is not also left in Downloads. A song (or an album bought as a zip) becomes songs in
+// So every download from a web page asks: **Keep in formicaria** (the default, the button that has the
+// focus), **Downloads folder**, or **Choose a folder…**. One copy, always: kept in formicaria, it is
+// not also left in Downloads.
+//
+// **The browser's own download is never paused** (2026-12-07): it goes on exactly as in plain Firefox
+// while the question is open. Pausing broke every download Firefox cannot resume — a file the server
+// builds as it sends (a "Download all" zip), one with no byte ranges, one paused before its first
+// byte: Firefox marks it cancelled with nothing kept, `resume` refuses, and the person was left with
+// no file at all. So the original is the copy in Downloads, and it is removed only once the copy the
+// person chose is in place; if that fails (or the folder picker is cancelled), the original stays.
+// A song (or an album bought as a zip) becomes songs in
 // Music, made exactly as *Add a song* makes them (`src/lib/music/songDraft.ts`); any other file
 // becomes a note with the file attached, saying where it came from.
 import { formOf, label, songDraft } from '../../src/lib/music/songDraft';
@@ -15,8 +23,6 @@ declare const browser: {
   runtime: { id: string; getURL(p: string): string };
   storage: { managed: { get(): Promise<{ key?: string; server?: string }> } };
   downloads: {
-    pause(id: number): Promise<void>;
-    resume(id: number): Promise<void>;
     cancel(id: number): Promise<void>;
     erase(q: { id: number }): Promise<unknown>;
     removeFile(id: number): Promise<void>;
@@ -65,8 +71,8 @@ const notify = (title: string, message: string) =>
     .create({ type: 'basic', title, message, iconUrl: 'icon.svg' })
     .catch(() => {});
 
-/** A new download: pause it and ask where it should go. Downloads this add-on starts itself (the
- *  person's own choice, carried out) and anything not fetched from a web address are left alone. */
+/** A new download: ask where it should go, while it carries on. Downloads this add-on starts itself
+ *  (the person's own choice, carried out) and anything not fetched from a web address are left alone. */
 export async function onCreated(item: {
   id: number;
   url: string;
@@ -78,7 +84,6 @@ export async function onCreated(item: {
 }) {
   if (item.byExtensionId === browser.runtime.id) return;
   if (!/^https?:/.test(item.url)) return;
-  await browser.downloads.pause(item.id).catch(() => {});
   const p: Pending = {
     id: item.id,
     url: item.url,
@@ -94,34 +99,43 @@ export async function onCreated(item: {
     url: browser.runtime.getURL(`choose.html?${q}`),
     type: 'popup',
     width: 480,
-    height: 230,
+    height: 260,
   });
 }
 
-/** Carry out the person's choice. */
+/** The browser's own download, gone — file and entry — once the chosen copy is in place. */
+async function dropOriginal(id: number) {
+  const [was] = await browser.downloads.search({ id }).catch(() => []);
+  if (was?.state === 'complete') await browser.downloads.removeFile(id).catch(() => {});
+  else await browser.downloads.cancel(id).catch(() => {});
+  await browser.downloads.erase({ id }).catch(() => {});
+}
+
+/** Carry out the person's choice. The original download is already on its way to Downloads. */
 export async function choose(where: Where, p: Pending) {
-  if (where === 'downloads') {
-    await browser.downloads.resume(p.id).catch(() => {});
-    return;
-  }
-  const [was] = await browser.downloads.search({ id: p.id }).catch(() => []);
-  if (was?.state === 'complete') await browser.downloads.removeFile(p.id).catch(() => {});
-  else await browser.downloads.cancel(p.id).catch(() => {});
-  await browser.downloads.erase({ id: p.id }).catch(() => {});
+  if (where === 'downloads') return;
   if (where === 'folder') {
-    await browser.downloads
+    // Firefox answers once a place is picked, and refuses if the picker is cancelled: then the
+    // original stays where it is, in Downloads.
+    const picked = await browser.downloads
       .download({ url: p.url, filename: p.name, saveAs: true })
-      .catch(() => {});
+      .then(
+        () => true,
+        () => false,
+      );
+    if (picked) await dropOriginal(p.id);
     return;
   }
   try {
     const said = await keepInVault(p);
+    await dropOriginal(p.id);
     notify('Kept in formicaria', said);
   } catch (e) {
-    // The one copy must land somewhere: if formicaria could not take it, it goes to Downloads.
-    await browser.downloads.download({ url: p.url, filename: p.name }).catch(() => {});
+    // The one copy must land somewhere: if formicaria could not take it, the browser's own download
+    // stays in Downloads.
+    const [was] = await browser.downloads.search({ id: p.id }).catch(() => []);
     notify(
-      'Saved to Downloads instead',
+      was?.state === 'interrupted' ? 'The download failed' : 'Left in Downloads',
       `formicaria could not keep ${p.name}: ${e instanceof Error ? e.message : String(e)}`,
     );
   }

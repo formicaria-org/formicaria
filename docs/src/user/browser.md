@@ -199,17 +199,21 @@ look works the same way.
 
 ## Downloads
 
-Every download asks **where it should go**, and keeps **one copy**:
+Every download asks **where it should go**, and keeps **one copy**. The download itself is Firefox's
+own and carries on while you choose, as in any browser; your choice only decides where it ends up.
+The button you press is highlighted, with a line saying what happens, and the question closes.
 
 - **Keep in formicaria** (the default: press Enter). A song goes to **Music**. An album bought as a
   **zip** (from Bandcamp and the like) becomes its songs in Music; the zip itself is not kept. Any
   other file becomes a note with the file attached, tagged `shelf:Web`, saying where it came from.
-  Nothing is left in your Downloads folder.
+  Once it is in formicaria, nothing is left in your Downloads folder.
 - **Downloads folder**: the download carries on as in any browser.
-- **Choose a folder…**: Firefox asks where to save it.
+- **Choose a folder…**: Firefox asks where to save it; the copy in Downloads goes once you have
+  picked a place.
 
-Closing the question without choosing sends the file to your Downloads folder, so a download is
-never lost. If formicaria cannot take a file, it is saved to Downloads and a notification says why.
+Closing the question without choosing leaves the file in your Downloads folder, so a download is
+never lost. If formicaria cannot take a file, or you cancel the folder picker, it stays in Downloads
+and a notification says why.
 
 ## What it does not do
 

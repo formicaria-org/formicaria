@@ -1087,7 +1087,12 @@ omnibox.onInputEntered.addListener((text) => {
   if (m?.type === 'link-instead-here' && typeof m.id === 'string' && st) {
     return forget(m.id).then(() => bookmark(st));
   }
-  if (d?.type === 'download-choice' && d.where && d.p) return choose(d.where, d.p);
+  // Answered at once, so the question can close while the choice is carried out (its result is a
+  // notification): it used to wait out a whole download before closing.
+  if (d?.type === 'download-choice' && d.where && d.p) {
+    void choose(d.where, d.p);
+    return Promise.resolve(true);
+  }
   if (m?.type === 'keep' && typeof m.tab === 'number') return keep(m.tab);
   if (m?.type === 'show' && m.server && m.id) return show(m.server, m.id);
   if (m?.type === 'server') return config().then((c) => ({ server: c.server }));

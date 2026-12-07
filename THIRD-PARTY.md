@@ -277,7 +277,7 @@ Generated from the dependency tree by `ci/third-party.sh`; do not edit.
 | serde | v1.0.228 | MIT OR Apache-2.0 |
 | serde_core | v1.0.228 | MIT OR Apache-2.0 |
 | serde_derive | v1.0.228 | MIT OR Apache-2.0 |
-| serde_json | v1.0.150 | MIT OR Apache-2.0 |
+| serde_json | v1.0.157 | MIT OR Apache-2.0 |
 | serde_yaml_ng | v0.10.0 | MIT |
 | sha2 | v0.11.0 | MIT OR Apache-2.0 |
 | sharded-slab | v0.1.7 | MIT |
@@ -553,7 +553,7 @@ ship inside the binary. Generated from the production dependency closure
 | delaunator | 5.1.0 | ISC |
 | detect-node-es | 1.1.0 | MIT |
 | devalue | 5.9.4 | MIT |
-| dompurify | 3.4.17 | Apache-2.0 (elected from `MPL-2.0 OR Apache-2.0`) |
+| dompurify | 3.5.1 | Apache-2.0 (elected from `MPL-2.0 OR Apache-2.0`) |
 | es-toolkit | 1.52.0 | MIT |
 | es6-promise-pool | 2.5.0 | MIT |
 | esm-env | 1.2.2 | MIT |

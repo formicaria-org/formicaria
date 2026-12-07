@@ -17396,3 +17396,40 @@ relevance ruling; contradicts nothing. Nothing new ships (one CSS class, one che
 cross-spawn < 7.1.0, command injection on Windows when spawning batch files), reached only through
 Excalidraw's build-time `cross-env`. Lifted by an override to `^7.1.2` in `ui/pnpm-workspace.yaml`,
 as the 2026-10-09 security pins are; remove it once Excalidraw's tree is clean without it.
+
+## 2026-12-07 — A download is never paused: Firefox's own download goes on while the question asks; the press shows `#vault` `#ui`
+
+> **Extends** *formicaria's browser grows … a question for every download* (2026-11-15, later), item 2.
+> The question, its default and "one copy" stand; only how the copy is made changes.
+
+**The owner:** a download from a figshare "Download all" link failed in formicaria's browser and
+worked in plain Firefox — *"since we are using firefox core … I would rely on the official firefox
+solution"*; and a pressed button in the question showed nothing.
+
+**Found** (a throwaway copy of the browser, headless, the real page): the add-on paused every download
+at once. A zip the server builds as it sends, paused at 0 bytes, is left by Firefox *cancelled* with
+no partial data (`hasPartialData: false`); `downloads.resume` refuses it, the refusal was swallowed,
+and no file ever arrived. Any download Firefox cannot resume (no byte ranges, a one-time link, a
+pause before the first byte) failed the same way. With the pause gone the same download finished
+whole (31.7 MB, three files).
+
+**Decided.**
+1. **The add-on never pauses or resumes a download.** Firefox's own download runs as in plain Firefox
+   while the question is open; *Downloads folder* adds nothing to it.
+2. **The original is removed only once the chosen copy is in place**: *Keep in formicaria* after the
+   note or song exists; *Choose a folder…* after a place is picked. If formicaria cannot keep it, or
+   the picker is cancelled, the original stays in Downloads (notification *Left in Downloads*). No
+   second fetch to Downloads any more.
+3. **The press shows**: the chosen button fills, the others dim, a line says what happens; hover and
+   keyboard focus show. The background answers the question at once, so the window closes in about
+   half a second instead of after the whole download.
+
+**Four questions.** `#vault`, `#ui`. Extends the 2026-11-15 entry; nothing new ships. **Permitted.**
+**Not yet seen:** *Keep in formicaria* against a site behind a bot check (the re-fetch with the
+browser's cookies) — if it fails, item 2 leaves the file in Downloads.
+
+**Also, the same day (`#toolchain`).** The gate failed on advisories published since the last release:
+`serde_json` 1.0.150 → 1.0.157 (RUSTSEC-2026-0649, RawValue from a Map skipping validation;
+RUSTSEC-2026-0650, nesting depth bypassed), in both lockfiles; `dompurify` ^3.4.17 → ^3.5.0, resolved
+3.5.1 (GHSA-hrxw-jjj6-2g2j high and GHSA-qm7q-q8h9-jg8q moderate, SAFE_FOR_TEMPLATES bypasses), a
+direct dependency the app sanitizes with, so raised in `ui/package.json` rather than overridden.
