@@ -15,6 +15,10 @@ profile of its own (never the owner's), against a real server with its own setti
 - **A keyboard user** — the new tab's field takes words and goes, without the mouse.
 - **Someone who counts on the protections** — the privacy test site (`ci/privacy_site.py`): trackers
   refused, GPC sent, tracking parts stripped, strict's fingerprinting protection, encrypted lookups.
+- **Someone reading a paper with a note beside it** — one press opens the side, a note opens in
+  it and stays in it, the same press closes it.
+- **Someone adding a paper to their reading list** — an untitled list found by the chooser's search
+  first, by its first line, and offered again before a word is typed.
 - **Someone downloading a whole dataset** — a zip the site builds as it sends must arrive whole
   through the download question, kept in Downloads or in formicaria, and the pressed choice shows.
 - **Someone who just updated** — the browser still holds the previous release's kit; at the first
@@ -227,7 +231,7 @@ def new_person(ff: Path, work: Path) -> None:
         for want in ["New note", "Notes", "Tasks", "Agenda", "Food journal", "Music", "Videos", "Discussions", "Collaboration"]:
             check(who, f"+ offers {want}", any(want in n for n in names), f"offered: {names}")
         field = content(m, "return document.activeElement && document.activeElement.getAttribute('aria-label')")
-        check("keyboard user", "the new tab's field has the focus", field == "a web address or a search", f"focus on {field}")
+        check("keyboard user", "the new tab's field has the focus", field == "a note, a web address or a search", f"focus on {field}")
 
         # The ant's panel, as the extension shows it.
         host = chrome(m, f"return WebExtensionPolicy.getByID('{ADDON}')?.mozExtensionHostname")
@@ -2393,6 +2397,237 @@ def researcher(ff: Path, work: Path) -> None:
     bc.stop(ff)
 
 
+BESIDE_STATE = """
+const gb = gBrowser, t = gb.selectedTab, sv = t.splitview;
+const b = document.getElementById('formicaria-beside');
+return { at: t.linkedBrowser.currentURI.spec, tabs: gb.tabs.length,
+         split: sv ? sv.tabs.map((x) => x.linkedBrowser.currentURI.spec) : null,
+         shown: gb.tabs.filter((x) => x.linkedBrowser.docShellIsActive).length,
+         pressed: !!b && b.hasAttribute('checked'), button: !!b && b.checkVisibility() };
+"""
+
+
+def note_beside_a_page(ff: Path, work: Path) -> None:
+    """**A note beside the page, opened and closed in one press** (the owner, 2026-12-07: *"it should be
+    easy to open and close by the side of a webpage another view with the possibility of opening in it
+    a note … and also easy to close it and resume as usual"*). ◫ in the tab row (or Alt+Shift+B) puts
+    the one box beside the page; a note found there opens there, and one opened from it stays there;
+    the same press closes the side and the page fills the window. A split made by hand is only
+    separated."""
+    import http.server
+    import threading
+    who = "someone reading a paper with a note beside it"
+    made = bc.post("/api/create_notes", {"vault": "", "notes": [
+        {"body": "# Papers to read this week\n\n- [ ] the trail paper"},
+        {"title": "Trail pheromones", "body": "What the paper says about trails."},
+    ]})
+    ids = [n["id"] for n in made] if isinstance(made, list) else []
+    check(who, "set up: the notes are made", len(ids) == 2, str(made)[:200])
+    if len(ids) != 2:
+        return
+    listed, other = ids
+    page = b"<!doctype html><title>A paper on trails</title><h1>A paper on trails</h1><p>Ants lay trails.</p>"
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", DL_PORT + 1), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    paper = f"http://localhost:{DL_PORT + 1}/paper.html"
+    m = launch(ff, work / "profile-beside", f"{SERVER}/f/home")
+
+    def state() -> dict:
+        return chrome(m, BESIDE_STATE) or {}
+
+    def keys(text: str) -> None:
+        acts = [a for ch in text for a in ({"type": "keyDown", "value": ch}, {"type": "keyUp", "value": ch})]
+        m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": acts}]})
+        m.cmd("WebDriver:ReleaseActions")
+
+    def alt_shift_b() -> dict:
+        """The window's Alt+Shift+B, as its key fires it (keys sent to a page do not pass the window's
+        shortcuts under remote control); what it is bound to is checked with it."""
+        return chrome(m, """const k = document.getElementById('key_formicaria_beside');
+                            if (!k) return { key: false };
+                            const was = { key: true, modifiers: k.getAttribute('modifiers'), letter: k.getAttribute('key') };
+                            k.doCommand(); return was;""") or {}
+
+    def to_tab(part: str) -> None:
+        hs = m.cmd("WebDriver:GetWindowHandles")
+        for h in (hs["value"] if isinstance(hs, dict) else hs):
+            m.cmd("WebDriver:SwitchToWindow", {"handle": h})
+            if part in m.cmd("WebDriver:GetCurrentURL")["value"]:
+                return
+
+    def until(pred, secs: int = 15) -> dict:
+        s = {}
+        for _ in range(secs * 2):
+            s = state()
+            if pred(s):
+                return s
+            time.sleep(0.5)
+        return s
+
+    try:
+        time.sleep(5)
+        new_tab(m, paper, 3)
+        alone = state()
+        check(who, "◫ is in the tab row, not pressed, on a web page",
+              alone.get("button") is True and alone.get("pressed") is False, str(alone))
+        # One press: the one box beside the page.
+        said = click_in_window(m, "#formicaria-beside")
+        s = until(lambda s: bool(s.get("split")) and "/f/new" in s.get("at", ""))
+        check(who, "one press puts formicaria beside the page, the page on the left",
+              said == "pressed" and s.get("split") is not None and len(s["split"]) == 2
+              and s["split"][0] == paper and "/f/new" in s["split"][1] and s.get("shown") == 2, f"{said} {s}")
+        check(who, "◫ shows pressed while the side is open", s.get("pressed") is True, str(s))
+        time.sleep(1.5)
+        # The one box has the keyboard: words, Enter, and the note opens in the side.
+        to_tab("/f/new")
+        focus = content(m, "return document.activeElement && document.activeElement.getAttribute('aria-label')")
+        where = chrome(m, "return [document.activeElement?.id || document.activeElement?.localName, document.commandDispatcher.focusedElement?.localName ?? null]")
+        where = [where, content(m, "const a = document.activeElement; return [a && a.outerHTML.slice(0, 120), document.querySelectorAll('input').length, [...document.querySelectorAll('input')].map(i => i.getAttribute('aria-label')), document.hasFocus(), location.href]")]
+        check(who, "the side's one box has the keyboard", focus == "a note, a web address or a search", f"{focus} (window: {where})")
+        keys("papers to read")
+        time.sleep(1.5)
+        keys("")
+        s = until(lambda s: f"/f/note/{listed}" in s.get("at", ""))
+        check(who, "a note found in the side opens there, beside the page",
+              f"/f/note/{listed}" in s.get("at", "") and s.get("split") is not None and s["split"][0] == paper, str(s))
+        tabs_before = s.get("tabs")
+        # A picture of it, for a person to look at (the whole window: both halves), once drawn.
+        time.sleep(2)
+        m.cmd("Marionette:SetContext", {"value": "chrome"})
+        try:
+            (bc.CACHE / "note-beside.png").write_bytes(base64.b64decode(m.cmd("WebDriver:TakeScreenshot", {"full": False})["value"]))
+        finally:
+            m.cmd("Marionette:SetContext", {"value": "content"})
+        # Opened from the side the way formicaria opens a note (a tab of its own): it stays in the side.
+        to_tab(f"/f/note/{listed}")
+        content(m, f"window.open('{SERVER}/f/note/{other}', '_blank', 'noopener'); return 1;")
+        s = until(lambda s: f"/f/note/{other}" in s.get("at", ""))
+        check(who, "a note opened from the side stays in the side, no new tab",
+              f"/f/note/{other}" in s.get("at", "") and s.get("tabs") == tabs_before
+              and s.get("split") is not None and s["split"][0] == paper, f"{tabs_before} {s}")
+        # The same gesture closes it: the page alone again.
+        to_tab(paper)
+        bound = alt_shift_b()
+        s = until(lambda s: s.get("split") is None)
+        check(who, "Alt+Shift+B closes the side; the page fills the window again",
+              bound.get("modifiers") == "alt,shift" and bound.get("letter") == "B" and s.get("split") is None and s.get("at") == paper and s.get("shown") == 1
+              and s.get("tabs") == (tabs_before or 0) - 1 and s.get("pressed") is False, f"{bound} {s}")
+        # And the button, both ways.
+        click_in_window(m, "#formicaria-beside")
+        s = until(lambda s: bool(s.get("split")))
+        click_in_window(m, "#formicaria-beside")
+        s2 = until(lambda s: s.get("split") is None)
+        check(who, "◫ opens the side and closes it again",
+              bool(s.get("split")) and s2.get("split") is None and s2.get("at") == paper, f"{s} → {s2}")
+        # Two pages the person put side by side themselves: separated, nothing closed.
+        chrome(m, f"""const gb = gBrowser, sp = Services.scriptSecurityManager.getSystemPrincipal();
+                      const a = gb.selectedTab, b = gb.addTab('{paper}?two', {{ triggeringPrincipal: sp }});
+                      gb.addTabSplitView([a, b]); gb.selectedTab = a; return 1;""")
+        time.sleep(1.5)
+        n = state().get("tabs")
+        alt_shift_b()
+        s = until(lambda s: s.get("split") is None)
+        check(who, "a split made by hand is only separated, both pages kept",
+              s.get("split") is None and s.get("tabs") == n, f"{n} {s}")
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the browser still open", False, repr(e)[:200])
+    finally:
+        srv.shutdown()
+    bc.stop(ff)
+
+
+def bringing_into_a_list(ff: Path, work: Path) -> None:
+    """**A paper's title brought into an untitled reading list** (the owner, 2026-12-07: *"I was trying
+    to put a paper title in the reading list of papers and couldn't find the note"*). The list has no
+    title — its first line names it, as in the app — among notes that share its words. The chooser's
+    search must offer it first, by that name and with its section, never as "Untitled"; once brought
+    into, it is offered again before a word is typed."""
+    who = "someone adding a paper to their reading list"
+    made = bc.post("/api/create_notes", {"vault": "", "notes": [
+        {"body": "# Reading List of Papers\n\n- [ ] Trails and pheromones, an earlier paper"},
+        {"title": "Reading group minutes", "body": "We read two papers on lists of ant species."},
+        {"title": "Papers on foraging", "body": "A list for the reading group."},
+    ]})
+    ids = [n["id"] for n in made] if isinstance(made, list) else []
+    check(who, "set up: the notes are made", len(ids) == 3, str(made)[:200])
+    if len(ids) != 3:
+        return
+    listed = ids[0]
+    m = launch(ff, work / "profile-into-list", f"{SERVER}/f/home")
+    try:
+        time.sleep(5)
+        host = chrome(m, f"return WebExtensionPolicy.getByID('{ADDON}')?.mozExtensionHostname")
+        before = tell_addon(m, host, {"type": "notes-lately"})
+        check(who, "a new browser has brought into nothing lately", before in ([], {}), str(before)[:200])
+        for q in ("reading list", "papers", "reading"):
+            hits = tell_addon(m, host, {"type": "search-notes", "q": q})
+            hits = hits if isinstance(hits, list) else []
+            first = hits[0] if hits else {}
+            check(who, f"“{q}”: the reading list is offered first, by its first line, with its section",
+                  first.get("id") == listed and first.get("title") == "Reading List of Papers" and bool(first.get("where")),
+                  str(hits)[:300])
+            check(who, f"“{q}”: no note is offered as “Untitled”", all(h.get("title") != "Untitled" for h in hits), str(hits)[:300])
+        hit = (tell_addon(m, host, {"type": "search-notes", "q": "reading list"}) or [{}])[0]
+        r = tell_addon(m, host, {"type": "bring-selection", "html": "<p>Ants that read the trail</p>",
+                                 "text": "Ants that read the trail", "note": listed,
+                                 "noteTitle": hit.get("title"), "where": hit.get("where")})
+        body = (bc.post("/api/get", {"id": listed}) or {}).get("body", "")
+        check(who, "the title lands in the reading list", bool(r.get("ok")) and "Ants that read the trail" in body,
+              f"{str(r)[:200]} {body[:200]}")
+        after = tell_addon(m, host, {"type": "notes-lately"})
+        after = after if isinstance(after, list) else []
+        check(who, "next time it is offered before a word is typed, by its name",
+              bool(after) and after[0].get("id") == listed and after[0].get("title") == "Reading List of Papers",
+              str(after)[:300])
+        # As a person sees it (a picture, not a check: the chooser is closed to scripts): words dragged
+        # over on a page, the icon pressed, then a word typed in its field.
+        close_tabs(m, "moz-extension:")
+        new_tab(m, "https://example.com/", 6)
+        box = content(m, """const p = [...document.querySelectorAll('p')].find((e) => e.firstChild && e.firstChild.nodeType === 3 && e.firstChild.data.trim().length > 8);
+                            const t = p && p.firstChild;
+                            if (!t) return null; const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 8);
+                            const a = r.getBoundingClientRect(); return [a.left + 1, a.top + a.height / 2, a.right - 1];""")
+        if box:
+            x0, y, x1 = int(box[0]), int(box[1]), int(box[2])
+            def pointer(acts: list) -> None:
+                m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": acts}]})
+                m.cmd("WebDriver:ReleaseActions")
+            pointer([{"type": "pointerMove", "x": x0, "y": y}, {"type": "pointerDown", "button": 0},
+                     {"type": "pointerMove", "x": x1, "y": y, "duration": 300}, {"type": "pointerUp", "button": 0}])
+            time.sleep(1.2)
+            chip = content(m, "const h = document.querySelector('formicaria-chip'); if (!h) return null; const r = h.getBoundingClientRect(); return [r.left, r.top];")
+            if chip:
+                cx, cy = int(chip[0] + 14), int(chip[1] + 14)
+                pointer([{"type": "pointerMove", "x": cx, "y": cy}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}])
+                time.sleep(1)
+                shot = m.cmd("WebDriver:TakeScreenshot", {"full": False})["value"]
+                (bc.CACHE / "chooser-lately.png").write_bytes(base64.b64decode(shot))
+                m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": [{"type": "keyDown", "value": "\uE004"}, {"type": "keyUp", "value": "\uE004"}]}]})
+                keys = [a for ch in "reading" for a in ({"type": "keyDown", "value": ch}, {"type": "keyUp", "value": ch})]
+                m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": keys}]})
+                m.cmd("WebDriver:ReleaseActions")
+                time.sleep(1.5)
+                shot = m.cmd("WebDriver:TakeScreenshot", {"full": False})["value"]
+                (bc.CACHE / "chooser-search.png").write_bytes(base64.b64decode(shot))
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the browser still open", False, repr(e)[:200])
+    bc.stop(ff)
+
+
 DL_PORT = 8794
 
 
@@ -2605,6 +2840,8 @@ def main() -> None:
             "pdf-reader": lambda: reading_pdfs(ff, work),
             "page-reader": lambda: reading_a_web_page(ff, work),
             "downloads": lambda: downloader(ff, work),
+            "into-list": lambda: bringing_into_a_list(ff, work),
+            "beside": lambda: note_beside_a_page(ff, work),
         }
         # `FM_USABILITY_ONLY=media` runs one while working on it; a release runs them all.
         only = os.environ.get("FM_USABILITY_ONLY", "").split(",")

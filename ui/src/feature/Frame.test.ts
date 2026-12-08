@@ -46,13 +46,15 @@ it('a new tab suggests the features, a new note and the web', async () => {
   ]);
   await fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
   expect(went).toEqual(['/f/group/Library']);
-  const field = screen.getByRole('searchbox', { name: 'a web address or a search' });
+  // The one box (2026-12-07): notes as well as the web; the field has the keyboard.
+  const field = screen.getByRole('searchbox', { name: 'a note, a web address or a search' });
+  expect(document.activeElement).toBe(field);
   await fireEvent.input(field, { target: { value: 'example.org' } });
-  await fireEvent.click(screen.getByRole('button', { name: 'Go to example.org' }));
+  await fireEvent.click(await screen.findByRole('button', { name: /^Go to example\.org/ }));
   expect(went.at(-1)).toBe('https://example.org');
   await fireEvent.input(field, { target: { value: 'leafcutter ants' } });
   await fireEvent.click(
-    screen.getByRole('button', { name: 'Search the web for “leafcutter ants”' }),
+    await screen.findByRole('button', { name: /^Search the web for “leafcutter ants”/ }),
   );
   expect(went.at(-1)).toBe('https://duckduckgo.com/?q=leafcutter%20ants');
   await fireEvent.click(screen.getByRole('button', { name: 'New note' }));
@@ -86,4 +88,27 @@ it('a feature page offers a newer version, as the old whole-app page did', async
   // The stand-in's server has v0.6.1 waiting.
   expect(await screen.findByRole('button', { name: 'Update' }, { timeout: 4000 })).toBeTruthy();
   expect(screen.getAllByText(/v0\.6\.1/).length).toBeGreaterThan(0);
+});
+
+it('+ finds a note and opens it in this tab (the side beside a page, 2026-12-07)', async () => {
+  const { render, screen, fireEvent } = await import('@testing-library/svelte');
+  const { default: NewTab } = await import('./NewTab.svelte');
+  const ipc = await import('../lib/ipc');
+  const [made] = await ipc.createNotes([
+    { title: '', body: '# Reading List of Papers\n\n- one', tags: [], start: '', props: {} },
+  ]);
+  let went = '';
+  render(NewTab, { go: (u: string) => (went = u) });
+  const field = screen.getByRole('searchbox', { name: 'a note, a web address or a search' });
+  await fireEvent.input(field, { target: { value: 'reading list' } });
+  const region = await screen.findByRole('region', { name: 'search results' });
+  const row = await vi.waitFor(() => {
+    const b = [...region.querySelectorAll('button')].find((x) =>
+      x.textContent?.includes('Reading List of Papers'),
+    );
+    if (!b) throw new Error('not yet');
+    return b;
+  });
+  await fireEvent.click(row);
+  expect(went).toBe(`/f/note/${made.id}`);
 });

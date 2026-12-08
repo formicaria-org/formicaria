@@ -127,10 +127,11 @@ it('the web field searches the engine chosen', async () => {
   );
   let went = '';
   render(NewTab, { go: (u: string) => (went = u) });
-  const field = screen.getByPlaceholderText('A web address, or words to search with Mojeek');
+  // The field names the engine chosen (the one box since 2026-12-07: notes, an address, a search).
+  const field = screen.getByPlaceholderText('A note, an address, or a Mojeek search');
   await fireEvent.input(field, { target: { value: 'leafcutter ants' } });
   await fireEvent.click(
-    screen.getByRole('button', { name: 'Search the web for “leafcutter ants”' }),
+    await screen.findByRole('button', { name: /^Search the web for “leafcutter ants”/ }),
   );
   await waitFor(() => expect(went).toContain('mojeek.com/search?q=leafcutter%20ants'));
 });

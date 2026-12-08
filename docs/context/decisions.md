@@ -17433,3 +17433,63 @@ browser's cookies) — if it fails, item 2 leaves the file in Downloads.
 RUSTSEC-2026-0650, nesting depth bypassed), in both lockfiles; `dompurify` ^3.4.17 → ^3.5.0, resolved
 3.5.1 (GHSA-hrxw-jjj6-2g2j high and GHSA-qm7q-q8h9-jg8q moderate, SAFE_FOR_TEMPLATES bypasses), a
 direct dependency the app sanitizes with, so raised in `ui/package.json` rather than overridden.
+
+## 2026-12-07 (later) — The chooser names a note as the app does, with its section, and offers the notes brought into lately `#ui` `#vault`
+
+**The owner:** *"I was trying to put a paper title in the reading list of papers and couldn't find
+the note"* — the selection chooser's "Another note…" search.
+
+**Found** (the vault's own search, run on a copy of the notes): the ranking was right — the untitled
+list came first for "reading", "papers", "reading list", "list of papers". The add-on named every hit
+by `title || 'Untitled'`, so the one it looked for read **Untitled**; the address bar's library
+search did the same, and `page_notes` (*In one of your notes*) sent an untitled note's name as "".
+
+**Decided.**
+1. **One naming rule everywhere a note is named on one line**: the add-on uses the app's
+   `noteName` (title, else first line without heading marks, nothing for a board); `page_notes`
+   does the same in Rust (`source::name_of`).
+2. **Each hit says its section** (mark and label, as the address bar's search did), the name
+   shortening before the section does; still six hits, so the chooser grows no taller.
+3. **Before a word is typed the chooser lists the notes brought into lately** (up to five; newest
+   first), kept in the add-on's own storage in this browser — nothing new reaches the server.
+
+**Four questions.** `#ui`, `#vault` (the add-on's routes are unchanged: `search` and `page_notes`
+only). Extends *formicaria's browser grows …* (2026-11-15); nothing new ships. **Permitted.**
+
+## 2026-12-07 (evening) — A note beside the page in one press, closed in one press: ◫ and Alt+Shift+B `#ui`
+
+**The owner:** *"it should be easy to open and close by the side of a webpage another view with the
+possibility of opening in it a note, side by side a webpage. And also should be easy to close it and
+resume as usual."*
+
+**Before**: two side by side was Firefox's split view by dragging a tab onto half of the page
+(2026-11-17, *one server, many views*) — the note first opened in a tab of its own, then dragged;
+undone by dragging again. And a note opened from the half popped out into a tab of its own and hid
+the split (measured: `window.open` from a split tab makes a new tab outside it, selected).
+
+**Decided.**
+1. **◫ in the tab row, beside 🔥, and Alt+Shift+B** (`formicaria.cfg`, `toggleBeside`). Pressed on a
+   tab alone: a formicaria tab (`/f/new`) is opened and joined to it in Firefox's own split view, the
+   page on the left, the new one on the right, in front, with the keyboard. Pressed again (on either
+   half): **that side is closed** and the page fills the window. A split the person made by hand is
+   only separated (nothing closed). A pinned tab cannot join a split: nothing happens. The side is
+   marked with a session value (`formicaria-side`), so it is known again after a restart. ◫ shows
+   pressed while the side is open.
+2. **The side starts on the new tab, whose field is now the one box** (`FindNotes` as a page's own,
+   `page` + `autofocus`): it finds notes as well as taking an address or a search; Enter acts on the
+   row drawn as chosen, as in every box (the top note when notes match). This changes + 's new tab
+   too: it finds notes where it only took the web. `autofocus` is taken again when the page gains
+   focus or is shown (a side loads while its tab is put in front, and its focus at mount was lost).
+3. **What the side opens stays in the side**: a formicaria page opened from it in a tab of its own
+   (a note from a view, `window.open`) replaces the side's page instead; a web page opened from it
+   still gets its own tab.
+4. **Checked**: `usability-check`'s *someone reading a paper with a note beside it* (one press opens,
+   the page on the left, the box has the keyboard, a note found opens in the side, a note opened from
+   it stays, Alt+Shift+B closes it, ◫ opens and closes, a hand-made split is only separated);
+   `browser-check` measures ◫ in System, Light, Dark, Alpenglow and a private window (≥ 3:1, as 🔥).
+
+**Four questions.** `#ui`. Read: *formicaria contains the browser* (2026-11-16) — "two side by side
+only when asked (a tab dragged to a side, D3; or Alt+Shift+F)": this is that ask made one press;
+*one server, many views* (2026-11-17) — split view stays Firefox's own; *≡ is lean* (2026-11-29) —
+the computer's actions sit in the tab row (🔥, ⚙). **Extends**; widens what ships by one toolbar
+button and one shortcut. **Permitted.**

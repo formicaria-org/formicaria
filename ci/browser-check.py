@@ -481,6 +481,7 @@ const done = arguments[arguments.length - 1];
     await a.enable();
     await new Promise((r) => setTimeout(r, 1500));
     const o = { fire: await measure(window, icon(window, 'formicaria-fire')),
+                beside: await measure(window, icon(window, 'formicaria-beside')),
                 settings: await measure(window, icon(window, 'formicaria-settings')),
                 ant: await measure(window, icon(window, 'browser_formicaria-org_github_io-browser-action')) };
     // 🔥's question: its words against the panel.
@@ -496,7 +497,8 @@ const done = arguments[arguments.length - 1];
   const pw = window.OpenBrowserWindow({ private: true });
   await new Promise((r) => pw.addEventListener('load', r, { once: true }));
   await new Promise((r) => setTimeout(r, 2500));
-  out.private = { fire: await measure(pw, icon(pw, 'formicaria-fire')), settings: await measure(pw, icon(pw, 'formicaria-settings')),
+  out.private = { fire: await measure(pw, icon(pw, 'formicaria-fire')), beside: await measure(pw, icon(pw, 'formicaria-beside')),
+                  settings: await measure(pw, icon(pw, 'formicaria-settings')),
                   ant: await measure(pw, icon(pw, 'browser_formicaria-org_github_io-browser-action')) };
   pw.close();
   done(out);
@@ -514,12 +516,15 @@ def fire_in_themes(m: "Marionette") -> dict:
     print(f"browser-check: 🔥 in the themes (contrast against what is behind): {got}")
     ok_icon = lambda o: bool(o) and (o.get("fire") or 0) >= 3 and (o.get("fire") or 0) >= 0.8 * (o.get("settings") or 0)
     ok_ant = lambda o: bool(o) and (o.get("ant") or 0) >= 3
+    # ◫ (a note beside the page, 2026-12-07): held to 🔥's bar, against Firefox's own ⚙ beside it.
+    ok_beside = lambda o: bool(o) and (o.get("beside") or 0) >= 3 and (o.get("beside") or 0) >= 0.8 * (o.get("settings") or 0)
     themes = [k for k in ("system", "light", "dark", "alpenglow") if got.get(k) is not None]
     return {
         "theme_fire_icon": bool(themes) and "dark" in themes and all(ok_icon(got[k]) for k in themes),
         "theme_fire_panel": bool(themes) and all((got[k].get("panel") or 0) >= 4.5 for k in themes),
         "theme_fire_private": ok_icon(got.get("private")),
         "theme_ant": bool(themes) and all(ok_ant(got[k]) for k in themes) and ok_ant(got.get("private")),
+        "theme_beside": bool(themes) and all(ok_beside(got[k]) for k in themes) and ok_beside(got.get("private")),
     }
 
 
@@ -846,7 +851,7 @@ def settings_page(ff: Path, work: Path) -> dict:
             print(f"browser-check: 🔥: {e}")
         for k in ("bring_text", "bring_image", "bring_table", "bring_chip", "snip", "page_in_notes", "star_note", "star_panel_says", "star_again_no_copy", "star_remove_both", "private_addon_allowed", "private_window", "fire_asks",
                   "fire_closes_web_tabs", "fire_keeps_the_kept", "fire_counted_once", "theme_fire_icon", "theme_fire_panel",
-                  "theme_fire_private", "theme_ant", "links_are_tabs", "popup_is_its_page", "download_question_alone",
+                  "theme_fire_private", "theme_ant", "theme_beside", "links_are_tabs", "popup_is_its_page", "download_question_alone",
                   "feature_tab", "note_tab", "split_formicaria_tabs", "quick_switch", "plus_suggests", "one_row", "whole_app_to_notes",
                   "old_tabs_carried", "bare_toolbar"):
             seen.setdefault(k, False)
@@ -1101,6 +1106,7 @@ def main() -> None:
             "🔥 in the tab row is clearly visible in Firefox's System, Light, Dark and Alpenglow themes": page.get("theme_fire_icon") is True,
             "🔥's question reads clearly in every one of them": page.get("theme_fire_panel") is True,
             "🔥 is clearly visible in a private window": page.get("theme_fire_private") is True,
+            "◫ (a note beside the page) is clearly visible in every theme and a private window": page.get("theme_beside") is True,
             "the ant is clearly visible in every one of them and in a private window": page.get("theme_ant") is True,
             "forget when closing: the session keeps no site's cookies": closing.get("closing_session_level") is True,
             "forget when closing: opened again, no web tab comes back": closing.get("closing_closes_web_tabs") is True,

@@ -96,7 +96,9 @@ interface Result {
   alt?: { label: string; token: string };
 }
 
-type Aim = { note?: string; noteTitle?: string; fresh?: boolean; how?: How };
+type Aim = { note?: string; noteTitle?: string; where?: string; fresh?: boolean; how?: How };
+/** A note the chooser offers (`background.ts`'s `IntoHit`): its name, and its section. */
+type Hit = { id: string; title: string; where: string };
 
 async function bring(
   s: { html: string; text: string },
@@ -136,6 +138,10 @@ function chip(at: { x: number; y: number }, s: { html: string; text: string; bef
         border: 1px solid #d6cfc7; border-radius: 6px; font: inherit; color: inherit; background: #fff; }
       .found:empty { display: none; }
       .muted { color: #6b6158; }
+      .hit { display: flex; align-items: baseline; gap: 6px; }
+      .hit .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .where { flex: none; color: #6b6158; font-size: 12px; }
+      .head { all: initial; display: block; padding: 6px 9px 2px; font: 12px/1.3 system-ui, sans-serif; color: #6b6158; }
     </style><button type="button" class="ant">${LOGO}</button><div class="menu" role="menu"></div>`;
   face = r.querySelector('.ant');
   const menu = r.querySelector('.menu') as HTMLElement;
@@ -196,23 +202,55 @@ function chip(at: { x: number; y: number }, s: { html: string; text: string; bef
     field.setAttribute('aria-label', 'find the note to bring it into');
     const found = document.createElement('div');
     found.className = 'found';
-    let hits: { id: string; title: string }[] = [];
+    let hits: Hit[] = [];
     let seq = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Each note by the name the app gives it, with its section beside it, so two alike can be told
+    // apart (2026-12-07: an untitled reading list came first and read "Untitled").
+    const hitRow = (h: Hit) => {
+      const b = row('', () => into({ note: h.id, noteTitle: h.title, where: h.where }), 'row hit');
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = h.title;
+      b.append(name);
+      if (h.where) {
+        const w = document.createElement('span');
+        w.className = 'where';
+        w.textContent = h.where;
+        b.append(w);
+      }
+      b.title = h.where ? `${h.title} · ${h.where}` : h.title;
+      return b;
+    };
+    const head = (text: string) =>
+      Object.assign(document.createElement('div'), { className: 'head', textContent: text });
+    // **Before a word is typed, the notes brought into lately** — the reading list one adds to every
+    // day is one press away, not a search.
+    const showLately = async () => {
+      const mine = ++seq;
+      const got = await browser.runtime
+        .sendMessage<Hit[]>({ type: 'notes-lately' })
+        .catch(() => [] as Hit[]);
+      if (mine !== seq || field.value.trim()) return;
+      hits = (got ?? []).filter((h) => h.title !== front);
+      found.replaceChildren(
+        ...(hits.length ? [head('Brought into lately'), ...hits.map(hitRow)] : []),
+      );
+    };
     field.addEventListener('input', () => {
       clearTimeout(timer);
       const q = field.value.trim();
-      if (!q) return found.replaceChildren();
+      if (!q) return void showLately();
       timer = setTimeout(async () => {
         const mine = ++seq;
         const got = await browser.runtime
-          .sendMessage<{ id: string; title: string }[]>({ type: 'search-notes', q })
-          .catch(() => []);
+          .sendMessage<Hit[]>({ type: 'search-notes', q })
+          .catch(() => [] as Hit[]);
         if (mine !== seq) return;
         hits = got ?? [];
         found.replaceChildren(
           ...(hits.length
-            ? hits.map((h) => row(h.title, () => into({ note: h.id, noteTitle: h.title })))
+            ? hits.map(hitRow)
             : [
                 Object.assign(document.createElement('div'), {
                   className: 'row muted',
@@ -224,9 +262,11 @@ function chip(at: { x: number; y: number }, s: { html: string; text: string; bef
     });
     field.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter' && hits[0]) into({ note: hits[0].id, noteTitle: hits[0].title });
+      if (e.key === 'Enter' && hits[0])
+        into({ note: hits[0].id, noteTitle: hits[0].title, where: hits[0].where });
       if (e.key === 'Escape') hide();
     });
+    void showLately();
     // **Highlight** (`decisions.md` 2026-11-29): the words marked in the page's kept note.
     const mark = s.text
       ? row('Highlight', () => {

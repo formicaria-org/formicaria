@@ -1,38 +1,35 @@
 <script lang="ts">
-  import { searchUrl, searchName } from '../lib/privacy.svelte';
+  import { searchName } from '../lib/privacy.svelte';
   // **A new tab suggests** (`decisions.md` 2026-11-17, *one frame*; Teams' add-a-tab, Vivaldi's Speed
-  // Dial): the features as large buttons, a new note, and one field for a web address or a search.
-  // Choosing fills this tab.
-  import { onMount } from 'svelte';
+  // Dial): the features as large buttons, a new note, and one field. Choosing fills this tab.
+  // **The field is the one box** (`FindNotes`, 2026-12-07): it finds your notes as well as taking a web
+  // address or a search, so the side opened beside a web page (Alt+Shift+B, `formicaria.cfg`) can
+  // open a note in a few keys. Enter acts on the row drawn as chosen, as in every other box.
   import Icon from '../lib/Icon.svelte';
-  import { FEATURES, webTarget } from '../lib/features';
+  import { FEATURES } from '../lib/features';
   import * as ipc from '../lib/ipc';
+  import FindNotes from './FindNotes.svelte';
 
   let { go = (url: string) => location.assign(url) }: { go?: (url: string) => void } = $props();
-
-  let typed = $state('');
-  let field = $state<HTMLInputElement>();
-  const web = $derived(webTarget(typed, searchUrl));
 
   async function newNote() {
     const [made] = await ipc.createNotes([{ title: '', body: '', tags: [], start: '', props: {} }]);
     if (made) go(`/f/note/${made.id}`);
   }
-  onMount(() => field?.focus());
 </script>
 
 <div class="new-tab">
-  <input
-    bind:this={field}
-    bind:value={typed}
-    type="search"
-    placeholder={`A web address, or words to search with ${searchName()}`}
-    aria-label="a web address or a search"
-    onkeydown={(e) => e.key === 'Enter' && web && go(web.url)}
-  />
-  {#if web}
-    <button type="button" class="web" onclick={() => go(web.url)}>{web.label}</button>
-  {/if}
+  <div class="one-box">
+    <FindNotes
+      inline
+      page
+      autofocus
+      label="a note, a web address or a search"
+      placeholder={`A note, an address, or a ${searchName()} search`}
+      onopen={(id) => go(`/f/note/${id}`)}
+      onweb={go}
+    />
+  </div>
   <ul class="features" aria-label="features">
     <li>
       <button type="button" onclick={() => void newNote()}
@@ -71,15 +68,8 @@
     height: 100%;
     box-sizing: border-box;
   }
-  input {
+  .one-box {
     width: min(36rem, 100%);
-    font-size: 1.1rem;
-    padding: var(--space-2) var(--space-3);
-  }
-  .web {
-    width: min(36rem, 100%);
-    text-align: start;
-    color: var(--accent, LinkText);
   }
   .features {
     list-style: none;

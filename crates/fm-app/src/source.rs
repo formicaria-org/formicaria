@@ -152,17 +152,34 @@ pub fn page_notes(store: &dyn Store, url: &str, limit: usize) -> Result<Vec<Page
             }
         }
         if let Some(context) = context {
-            out.push(PageNote {
-                id: o.id.to_string(),
-                title: o.title.clone().unwrap_or_default(),
-                context,
-            });
+            out.push(PageNote { id: o.id.to_string(), title: name_of(o), context });
             if out.len() >= limit {
                 break;
             }
         }
     }
     Ok(out)
+}
+
+/// **What a note is called on one line**, as `ui/src/lib/noteName.ts` calls it (2026-12-07: an
+/// untitled note showed as "Untitled" in the browser, where its first line names it in the app): its
+/// title; else its first line with a heading's `#` marks taken off; nothing for an untitled board,
+/// whose first line is its canvas.
+pub fn name_of(o: &fm_model::Object) -> String {
+    if let Some(t) = o.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        return t.to_string();
+    }
+    if o.extra.get("view").map(|v| v.display()).as_deref() == Some("board") {
+        return String::new();
+    }
+    let line = fm_model::first_line(&o.body);
+    let marks = line.chars().take_while(|c| *c == '#').count();
+    let line = if (1..=6).contains(&marks) && line[marks..].starts_with(char::is_whitespace) {
+        line[marks..].trim()
+    } else {
+        line
+    };
+    shorten(line, 140)
 }
 
 fn shorten(s: &str, max: usize) -> String {

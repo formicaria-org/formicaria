@@ -420,7 +420,7 @@ MULTI_JS = r"""
   const plus = await until(() => document.querySelector('button[aria-label="new tab"]'), 60);
   if (!plus) return { error: 'no +' };
   plus.click();
-  const field = await until(() => document.querySelector('input[aria-label="a web address or a search"]'), 15);
+  const field = await until(() => document.querySelector('input[aria-label="a note, a web address or a search"]'), 15);
   if (!field) return { error: 'no address field after +' };
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, page);
   field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -598,7 +598,7 @@ START_ALBUM_JS = r"""
   const plus = await until(() => document.querySelector('button[aria-label="new tab"]'), 60);
   if (!plus) return { error: 'no +' };
   plus.click();
-  const field = await until(() => document.querySelector('input[aria-label="a web address or a search"]'), 15);
+  const field = await until(() => document.querySelector('input[aria-label="a note, a web address or a search"]'), 15);
   if (!field) return { error: 'no address field' };
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, page);
   field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -707,7 +707,7 @@ OPEN_JS = r"""
   const plus = await until(() => document.querySelector('button[aria-label="new tab"]'), 30);
   if (!plus) return { error: 'no +' };
   plus.click();
-  const field = await until(() => document.querySelector('input[aria-label="a web address or a search"]'), 15);
+  const field = await until(() => document.querySelector('input[aria-label="a note, a web address or a search"]'), 15);
   if (!field) return { error: 'no address field' };
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, page);
   field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -774,7 +774,7 @@ CASE_JS = r"""
   const plus = await until(() => document.querySelector('button[aria-label="new tab"]'), 60);
   if (!plus) return { error: 'no + (the app did not start?)', text: document.body.innerText.slice(0, 300) };
   plus.click();
-  const field = await until(() => document.querySelector('input[aria-label="a web address or a search"]'), 15);
+  const field = await until(() => document.querySelector('input[aria-label="a note, a web address or a search"]'), 15);
   if (!field) return { error: 'no address field after +' };
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, page);
   field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -861,7 +861,7 @@ PRIVACY_JS = r"""
     const plus = await until(() => document.querySelector('button[aria-label="new tab"]'), 30);
     if (!plus) return false;
     plus.click();
-    const field = await until(() => document.querySelector('input[aria-label="a web address or a search"]'), 15);
+    const field = await until(() => document.querySelector('input[aria-label="a note, a web address or a search"]'), 15);
     if (!field) return false;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, address);
     field.dispatchEvent(new Event('input', { bubbles: true }));

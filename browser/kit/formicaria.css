@@ -58,6 +58,12 @@
   list-style-image: url("chrome://global/skin/icons/settings.svg");
 }
 
+/* **◫ A note beside the page** (`formicaria.cfg`, `makeBeside`; 2026-12-07): Firefox's own split
+   view icon, in the toolbar's colour; shown pressed while the side is open. */
+#formicaria-beside {
+  list-style-image: url("chrome://browser/skin/split-view-right-16.svg");
+}
+
 /* **🔥 Forget web data** in the tab row (`formicaria.cfg`, `makeFire`; 2026-11-28): a flame, drawn in
    the toolbar's own colour (`icons/fire.svg`, a chrome:// file: an inline image may not take it). */
 #formicaria-fire {

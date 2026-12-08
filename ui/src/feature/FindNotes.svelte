@@ -20,12 +20,22 @@
   // chosen** (the owner, the same day: Enter opened a related note when a web search was wanted):
   // the web row is always the first, with its own key (Ctrl+Enter / ⌘↵); the row Enter acts on is
   // drawn as chosen, the top note when notes match; ↑ and ↓ move it.
+  // **`page`**: the box as a page's own (the new tab, the side beside a web page, 2026-12-07): the
+  // results listed under it, in the page, not dropped over it; `autofocus` takes the keyboard.
   let {
     inline = false,
+    page = false,
+    autofocus = false,
+    label = 'search notes',
+    placeholder = 'Search notes, or type a web address',
     onopen,
     onweb = (url: string) => void window.open(url, '_blank', 'noopener'),
   }: {
     inline?: boolean;
+    page?: boolean;
+    autofocus?: boolean;
+    label?: string;
+    placeholder?: string;
     onopen: (id: string) => void;
     onweb?: (url: string) => void;
   } = $props();
@@ -130,9 +140,24 @@
   // pressed from a view, the place to type could not be found. The one over the page answers them
   // everywhere; the bar's own box is for clicking.
   onMount(() => {
-    if (inline) return;
-    addEventListener('keydown', onKey, true);
-    return () => removeEventListener('keydown', onKey, true);
+    // **`autofocus` holds when the page loads unseen** (2026-12-07: the side opened beside a web page
+    // loads while its tab is still being put in front, and its one focus at mount was lost): taken
+    // again when the page gains the focus or is shown, unless something else on it has it.
+    const take = () => {
+      const a = document.activeElement;
+      if (!a || a === document.body || a === document.documentElement) field?.focus();
+    };
+    if (autofocus) {
+      take();
+      addEventListener('focus', take);
+      document.addEventListener('visibilitychange', take);
+    }
+    if (!inline) addEventListener('keydown', onKey, true);
+    return () => {
+      removeEventListener('focus', take);
+      document.removeEventListener('visibilitychange', take);
+      if (!inline) removeEventListener('keydown', onKey, true);
+    };
   });
 </script>
 
@@ -140,6 +165,7 @@
   <div
     class="find"
     class:over={!inline}
+    class:page
     role={inline ? undefined : 'dialog'}
     aria-label={inline ? undefined : 'search notes'}
   >
@@ -152,8 +178,8 @@
         <input
           bind:this={field}
           type="search"
-          placeholder="Search notes, or type a web address"
-          aria-label="search notes"
+          {placeholder}
+          aria-label={label}
           spellcheck="false"
           bind:value={query}
           oninput={onInput}
@@ -181,7 +207,7 @@
         <kbd title="Search from any page">{mac ? '⌘K' : 'Ctrl K'}</kbd>
       </label>
       {#if open && query.trim()}
-        {#if inline}
+        {#if inline && !page}
           <div class="backdrop" role="presentation" onclick={() => close()}></div>
         {/if}
         <div class="panel" role="region" aria-label="search results">
@@ -272,6 +298,22 @@
   }
   .find.over .box {
     width: min(36rem, calc(100vw - 2rem));
+  }
+  .find.page .box {
+    width: min(36rem, 100%);
+    margin: 0 auto;
+  }
+  .find.page .field {
+    padding: var(--space-1) var(--space-3);
+    font-size: 1.1rem;
+  }
+  .find.page .panel {
+    position: static;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    margin-top: var(--space-1);
+    box-shadow: none;
   }
   .field {
     display: flex;

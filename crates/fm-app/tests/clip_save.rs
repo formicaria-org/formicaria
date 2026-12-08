@@ -214,6 +214,17 @@ fn a_kept_page_carries_its_source_and_is_found_again() {
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found.iter().any(|n| n["id"] == id.as_str()));
     assert!(found.iter().any(|n| n["context"].as_str().unwrap().contains("Try [this walk]")));
+    // An untitled note is named by its first line, a heading's marks off — never "" (2026-12-07).
+    call(
+        &app,
+        "create_notes",
+        json!({ "notes": [{ "body": "## Walks to try\n\n- [the hills](https://example.org/walks/hills)" }] }),
+        b"",
+    )
+    .unwrap();
+    let found =
+        call(&app, "page_notes", json!({ "url": "https://example.org/walks/hills" }), b"").unwrap();
+    assert!(found.as_array().unwrap().iter().any(|n| n["title"] == "Walks to try"), "{found}");
     let none =
         call(&app, "page_notes", json!({ "url": "https://example.org/walks/other" }), b"").unwrap();
     assert_eq!(none.as_array().unwrap().len(), 0);

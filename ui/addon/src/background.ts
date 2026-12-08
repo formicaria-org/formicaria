@@ -28,6 +28,8 @@ import {
 } from '../../src/lib/web/bring';
 import type { Block } from './snip';
 import { sectionOf } from '../../src/lib/sections';
+import { noteName } from '../../src/lib/noteName';
+import type { ObjectMeta } from '../../src/lib/types';
 import { addressUrl } from '../../src/feature/route';
 // Exported for the end-to-end test's copy of the add-on, which answers the question itself.
 export { choose };
@@ -812,8 +814,38 @@ const pageAction = (
   }
 ).pageAction;
 const storage = (
-  browser as unknown as { storage: { local: { set(d: Record<string, unknown>): Promise<void> } } }
+  browser as unknown as {
+    storage: {
+      local: {
+        set(d: Record<string, unknown>): Promise<void>;
+        get(k: string): Promise<Record<string, unknown>>;
+      };
+    };
+  }
 ).storage;
+
+/** A note the chooser offers: its name as the app gives it, and its section. */
+export interface IntoHit {
+  id: string;
+  title: string;
+  where: string;
+}
+function intoHit(h: ObjectMeta): IntoHit {
+  const s = sectionOf(h);
+  return { id: h.id, title: noteName(h) ?? 'Untitled', where: `${s.mark} ${s.label}` };
+}
+/** **The notes brought into lately** (2026-12-07), newest first, kept in this browser only. */
+let lately: IntoHit[] = [];
+void storage.local
+  .get('into-lately')
+  .then((d) => {
+    if (Array.isArray(d['into-lately'])) lately = d['into-lately'] as IntoHit[];
+  })
+  .catch(() => {});
+function broughtInto(h: IntoHit) {
+  lately = [h, ...lately.filter((x) => x.id !== h.id)].slice(0, 8);
+  void storage.local.set({ 'into-lately': lately }).catch(() => {});
+}
 const menus = browser.contextMenus as unknown as {
   create(d: { id: string; title: string; contexts: string[] }): void;
   update(id: string, d: { title: string }): Promise<void>;
@@ -944,25 +976,21 @@ let lastHits: { id: string; title: string }[] = [];
 omnibox.onInputChanged.addListener((text, suggest) => {
   void config()
     .then((c) => call(c.server, c.key, 'search', JSON.stringify({ query: text }), true))
-    .then(
-      (
-        hits:
-          { id: string; title?: string; tags?: string[]; props?: Record<string, unknown> }[] | null,
-      ) => {
-        // **The library's search** (workspace-design §11, D4): each hit with its section.
-        const top = (hits ?? []).slice(0, 8);
-        lastHits = top.map((h) => ({ id: h.id, title: h.title || 'Untitled' }));
-        suggest(
-          top.map((h) => {
-            const s = sectionOf(h);
-            return {
-              content: `note:${h.id}`,
-              description: `${s.mark} ${s.label} · ${h.title || 'Untitled'}`,
-            };
-          }),
-        );
-      },
-    )
+    .then((hits: ObjectMeta[] | null) => {
+      // **The library's search** (workspace-design §11, D4): each hit with its section, named as
+      // the app names it (an untitled note by its first line).
+      const top = (hits ?? []).slice(0, 8);
+      lastHits = top.map((h) => ({ id: h.id, title: noteName(h) ?? 'Untitled' }));
+      suggest(
+        top.map((h, i) => {
+          const s = sectionOf(h);
+          return {
+            content: `note:${h.id}`,
+            description: `${s.mark} ${s.label} · ${lastHits[i].title}`,
+          };
+        }),
+      );
+    })
     .catch(() => suggest([]));
 });
 omnibox.onInputEntered.addListener((text) => {
@@ -1118,6 +1146,7 @@ omnibox.onInputEntered.addListener((text) => {
     piece?: Partial<Piece>;
     note?: unknown;
     noteTitle?: unknown;
+    where?: unknown;
     fresh?: unknown;
     how?: unknown;
   };
@@ -1137,6 +1166,12 @@ omnibox.onInputEntered.addListener((text) => {
       };
       const r = await bringPiece(p, from.type === 'bring-selection', aim);
       if (from.type === 'bring-piece') failed(r);
+      if (aim.note && (r as { ok?: boolean })?.ok)
+        broughtInto({
+          id: aim.note,
+          title: aim.noteTitle || 'Untitled',
+          where: typeof from.where === 'string' ? from.where : '',
+        });
       return r;
     });
   }
@@ -1163,15 +1198,17 @@ omnibox.onInputEntered.addListener((text) => {
   if (m?.type === 'open-item' && typeof m.address === 'string') {
     return openItem(m.address).then(() => ({ ok: true }));
   }
-  // **The chooser's search** (formicaria's icon by a selection): the notes a word finds, to bring into.
+  // **The chooser's search** (formicaria's icon by a selection): the notes a word finds, to bring into,
+  // each named as the app names it and with its section (2026-12-07: an untitled reading list was
+  // found first and shown as "Untitled", so it could not be told from the rest).
   if (m?.type === 'search-notes' && typeof m.q === 'string' && m.q.trim()) {
     return config()
       .then((c) => call(c.server, c.key, 'search', JSON.stringify({ query: m.q }), true))
-      .then((hits: { id: string; title?: string }[] | null) =>
-        (hits ?? []).slice(0, 6).map((h) => ({ id: h.id, title: h.title || 'Untitled' })),
-      )
+      .then((hits: ObjectMeta[] | null) => (hits ?? []).slice(0, 6).map(intoHit))
       .catch(() => []);
   }
+  // Before a word is typed: the notes brought into lately, the likeliest to be wanted again.
+  if (m?.type === 'notes-lately') return Promise.resolve(lately.slice(0, 5));
   if (m?.type === 'notes' && typeof m.tab === 'number') {
     const tab = m.tab;
     return tabsEvents.get(tab).then((t) => pageNotes(tab, t.url ?? ''));

@@ -96,8 +96,13 @@ Then press **Open in formicaria** to go to the note. It is yours: edit it, tag i
 - **Opening a note from a feature opens it in a tab of its own**, as a link would.
 - **Select text inside formicaria** and its icon appears beside it: bring the passage into the note you
   looked at last, any note, or a new one. (On web pages, the same icon; see below.)
+- **A note beside the page**: press **◫** in the tab row (or **Alt+Shift+B**). The page moves to the
+  left half; the right half has the cursor in a box that **finds a note** (or a view, or another web
+  page). Choose one and it opens there, beside the page; a note you open from it stays there too.
+  Press **◫** (or **Alt+Shift+B**) again to close the side: the page fills the window as before.
+  Your note is saved as you write, so closing loses nothing.
 - **Two tabs side by side**: drag a tab onto the left or right half of the page (Firefox's split
-  view), for any two tabs.
+  view), for any two tabs. **◫** on such a pair only separates them; both tabs stay.
 - **Switch back in one press**: **Alt+Shift+X** goes to the tab you had before, and again to come back.
 - Close any tab as you would any tab: its **×**, **Ctrl+W**, or a middle-click.
 - **Your tabs come back** when the browser starts again, unless **Forget when closing** is on (then
@@ -113,7 +118,7 @@ Two things you can do with what you find, and the same words everywhere:
 
 | You want | Do | What happens |
 |---|---|---|
-| **this in what you are writing** | **Snip it**: press the **ant in the address bar** (or **Alt+Shift+S**, or hold **Ctrl+Shift** and drag on the page) and drag over what you want. Or **select text**: formicaria's icon appears right beside it; press it, and choose where it goes: **the note in front** (first, so Enter is enough), **another note** (type to find it; it goes in without the note opening, so you stay on the page), or **a new note**. Or right-click it → **Bring into "…"** | it goes into **the note in front**: the note whose tab you looked at last (its name is on the icon's tooltip and the snip's bar), straight into the note, open or not. With no note looked at yet, a new note named after the page is made |
+| **this in what you are writing** | **Snip it**: press the **ant in the address bar** (or **Alt+Shift+S**, or hold **Ctrl+Shift** and drag on the page) and drag over what you want. Or **select text**: formicaria's icon appears right beside it; press it, and choose where it goes: **the note in front** (first, so Enter is enough), **another note** (the notes you brought things into lately are listed before you type; type to find any other — each is shown by its name, an untitled note by its first line, with its section beside it; it goes in without the note opening, so you stay on the page), or **a new note**. Or right-click it → **Bring into "…"** | it goes into **the note in front**: the note whose tab you looked at last (its name is on the icon's tooltip and the snip's bar), straight into the note, open or not. With no note looked at yet, a new note named after the page is made |
 | **the whole page, for later** | **Save the whole page** in the snip's bar, or right-click the page → **Save page in formicaria**, or **Alt+Shift+K** | the page becomes **its own note**: a recipe in Food, a paper with its citation, anything else tagged `shelf:Web`, with a copy of the page |
 
 **The snip's bar also offers what the page plainly has**, one press each: **The main text**, **The
