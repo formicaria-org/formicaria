@@ -11,6 +11,11 @@
   import FindNotes from './FindNotes.svelte';
 
   let { go = (url: string) => location.assign(url) }: { go?: (url: string) => void } = $props();
+  // **Enter searches the web on a new tab** (the owner, 2026-12-08: *"I would like to have simple
+  // enter and not ctrl+enter as the command to search online"*); ↓ then Enter, or a click, opens a
+  // note. The side opened beside a page (`/f/new?side`, `formicaria.cfg`) is for finding a note, so
+  // there Enter opens the top note, as in every other box.
+  const side = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side');
 
   async function newNote() {
     const [made] = await ipc.createNotes([{ title: '', body: '', tags: [], start: '', props: {} }]);
@@ -24,6 +29,7 @@
       inline
       page
       autofocus
+      webFirst={!side}
       label="a note, a web address or a search"
       placeholder={`A note, an address, or a ${searchName()} search`}
       onopen={(id) => go(`/f/note/${id}`)}

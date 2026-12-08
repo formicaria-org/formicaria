@@ -112,3 +112,30 @@ it('+ finds a note and opens it in this tab (the side beside a page, 2026-12-07)
   await fireEvent.click(row);
   expect(went).toBe(`/f/note/${made.id}`);
 });
+
+it('+ : Enter searches the web; in the side beside a page, Enter opens the note (2026-12-08)', async () => {
+  const { render, screen, fireEvent, cleanup } = await import('@testing-library/svelte');
+  const { default: NewTab } = await import('./NewTab.svelte');
+  const ipc = await import('../lib/ipc');
+  const [made] = await ipc.createNotes([
+    { title: '', body: '# Leafcutter reading\n\n- one', tags: [], start: '', props: {} },
+  ]);
+  const enterOn = async (place: string) => {
+    history.replaceState(null, '', place);
+    let went = '';
+    render(NewTab, { go: (u: string) => (went = u) });
+    const field = screen.getByRole('searchbox', { name: 'a note, a web address or a search' });
+    await fireEvent.input(field, { target: { value: 'leafcutter reading' } });
+    // Once the note is found, so Enter has both to choose from.
+    const region = await screen.findByRole('region', { name: 'search results' });
+    await vi.waitFor(() => {
+      if (!region.textContent?.includes('Leafcutter reading')) throw new Error('not yet');
+    });
+    await fireEvent.keyDown(field, { key: 'Enter' });
+    cleanup();
+    return went;
+  };
+  expect(await enterOn('/f/new')).toBe('https://duckduckgo.com/?q=leafcutter%20reading');
+  expect(await enterOn('/f/new?side')).toBe(`/f/note/${made.id}`);
+  history.replaceState(null, '', '/');
+});

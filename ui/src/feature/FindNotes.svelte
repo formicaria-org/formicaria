@@ -28,6 +28,7 @@
     autofocus = false,
     label = 'search notes',
     placeholder = 'Search notes, or type a web address',
+    webFirst = false,
     onopen,
     onweb = (url: string) => void window.open(url, '_blank', 'noopener'),
   }: {
@@ -36,6 +37,8 @@
     autofocus?: boolean;
     label?: string;
     placeholder?: string;
+    /** **Enter searches the web** (the new tab, 2026-12-08); ↓ chooses a note. */
+    webFirst?: boolean;
     onopen: (id: string) => void;
     onweb?: (url: string) => void;
   } = $props();
@@ -55,7 +58,7 @@
   $effect(() => {
     void results;
     void web;
-    active = address || !results?.length ? 0 : web ? 1 : 0;
+    active = address || webFirst || !results?.length ? 0 : web ? 1 : 0;
   });
   function act() {
     const c = choices[active];
@@ -225,7 +228,7 @@
               onclick={goWeb}
               ><Icon name="globe" size={14} />
               <span class="label">{web.label}</span>
-              <kbd>{mac ? '⌘↵' : 'Ctrl ↵'}</kbd></button
+              <kbd>{webFirst ? '↵' : mac ? '⌘↵' : 'Ctrl ↵'}</kbd></button
             >
           {/if}
           {#if results !== null}

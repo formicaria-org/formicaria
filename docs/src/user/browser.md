@@ -91,14 +91,15 @@ Then press **Open in formicaria** to go to the note. It is yours: edit it, tag i
 - **Every tab is one thing**: a feature (Notes, Tasks, Agenda, Food journal, Fitness, Health, Music), a
   single note, or a web page. A feature's tab starts with its line: the feature's name (**Food ▾**)
   switches *this* tab to another feature (Back returns), and its views follow (Day · Menu · Trends).
-- **+ (or Ctrl+T) suggests**: a new tab offers the features, a new note, and a field for a web address
-  or a search. What you choose fills the tab.
+- **+ (or Ctrl+T) suggests**: a new tab offers the features, a new note, and one field. Type and
+  press **Enter** to search the web (or go to the address typed); the notes your words find are listed
+  under it: **↓** then **Enter**, or a click, opens one. What you choose fills the tab.
 - **Opening a note from a feature opens it in a tab of its own**, as a link would.
 - **Select text inside formicaria** and its icon appears beside it: bring the passage into the note you
   looked at last, any note, or a new one. (On web pages, the same icon; see below.)
 - **A note beside the page**: press **◫** in the tab row (or **Alt+Shift+B**). The page moves to the
   left half; the right half has the cursor in a box that **finds a note** (or a view, or another web
-  page). Choose one and it opens there, beside the page; a note you open from it stays there too.
+  page); here **Enter** opens the note found first. Choose one and it opens there, beside the page; a note you open from it stays there too.
   Press **◫** (or **Alt+Shift+B**) again to close the side: the page fills the window as before.
   Your note is saved as you write, so closing loses nothing.
 - **Two tabs side by side**: drag a tab onto the left or right half of the page (Firefox's split

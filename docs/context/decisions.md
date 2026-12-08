@@ -17493,3 +17493,19 @@ only when asked (a tab dragged to a side, D3; or Alt+Shift+F)": this is that ask
 *one server, many views* (2026-11-17) — split view stays Firefox's own; *≡ is lean* (2026-11-29) —
 the computer's actions sit in the tab row (🔥, ⚙). **Extends**; widens what ships by one toolbar
 button and one shortcut. **Permitted.**
+
+## 2026-12-08 — On a new tab, Enter searches the web; in the side beside a page, Enter opens a note `#ui`
+
+> **Extends** *the one box* (2026-11-23: the row Enter acts on is drawn as chosen — the top note when
+> notes match, the web by Ctrl+Enter) **for the new tab only**, and 2026-12-07 (evening), item 2.
+
+**The owner:** *"when I type something in the search bar at the center when I open a new tab and type,
+I would like to have simple enter and not ctrl+enter as the command to search online"*.
+
+**Decided.** `FindNotes` takes `webFirst`: the web row is the one chosen, so **Enter searches the web
+(or goes to the address)**; ↓ then Enter, or a click, opens a note; the web row's key reads **↵**. The
+new tab sets it — on the computer and in the phone's + sheet. **The side opened beside a page
+(`/f/new?side`, `formicaria.cfg`) does not**: it is opened to find a note, so Enter opens the top
+note there. Ctrl+K's box over a page and Home's box keep the 2026-11-23 rule. Checked:
+`Frame.test.ts` (Enter on words: the web on `/f/new`, the note on `/f/new?side`), `usability-check`
+(*someone reading a paper with a note beside it*: Enter in the side opens the note).
