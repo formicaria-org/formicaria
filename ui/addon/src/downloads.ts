@@ -12,6 +12,13 @@
 // byte: Firefox marks it cancelled with nothing kept, `resume` refuses, and the person was left with
 // no file at all. So the original is the copy in Downloads, and it is removed only once the copy the
 // person chose is in place; if that fails (or the folder picker is cancelled), the original stays.
+// **A PDF saved from Firefox's own viewer asks too** (2026-12-10). The viewer's download button (and
+// Ctrl+S on a PDF) saves from a `blob:` address only the viewer can read, revoked once saved, with no
+// referrer (`PdfjsParent._saveURL` → `saveURL(blobUrl, originalUrl, …)`; the downloads API hands an
+// add-on the blob, never the original). Its tab still shows the PDF's own web address, so that is
+// where the file is fetched again — checked to be a PDF before it is kept. A PDF changed in the
+// viewer (a form filled in) is kept as the site serves it; the changed copy is the one in Downloads.
+//
 // A song (or an album bought as a zip) becomes songs in
 // Music, made exactly as *Add a song* makes them (`src/lib/music/songDraft.ts`); any other file
 // becomes a note with the file attached, saying where it came from.
@@ -29,6 +36,7 @@ declare const browser: {
     search(q: { id: number }): Promise<{ state: string }[]>;
     download(d: { url: string; filename?: string; saveAs?: boolean }): Promise<number>;
   };
+  tabs: { query(q: { active: true; lastFocusedWindow: true }): Promise<{ url?: string }[]> };
   windows: {
     create(d: { url: string; type: 'popup'; width: number; height: number }): Promise<unknown>;
   };
@@ -50,6 +58,8 @@ export interface Pending {
   mime: string;
   size: number;
   referrer: string;
+  /** Fetched again from the tab Firefox's PDF viewer saved it from: kept only if it is a PDF. */
+  pdf?: boolean;
 }
 
 export type Where = 'vault' | 'downloads' | 'folder';
@@ -71,9 +81,7 @@ const notify = (title: string, message: string) =>
     .create({ type: 'basic', title, message, iconUrl: 'icon.svg' })
     .catch(() => {});
 
-/** A new download: ask where it should go, while it carries on. Downloads this add-on starts itself
- *  (the person's own choice, carried out) and anything not fetched from a web address are left alone. */
-export async function onCreated(item: {
+interface Created {
   id: number;
   url: string;
   filename: string;
@@ -81,18 +89,62 @@ export async function onCreated(item: {
   totalBytes?: number;
   referrer?: string;
   byExtensionId?: string;
-}) {
+}
+
+/** Where a download's file can be fetched again, or null when it cannot (then nothing is asked: the
+ *  browser's own download is the copy). A web address is its own answer. A PDF Firefox's viewer saved
+ *  from its `blob:` is the tab's web address — unless that tab is formicaria's own (a PDF of the
+ *  vault, already kept). `tab` is the active tab's address; `own` is formicaria's server. */
+export function sourceOf(
+  item: Pick<Created, 'url' | 'filename' | 'mime' | 'referrer'>,
+  tab: string | undefined,
+  own: string | undefined,
+): { url: string; referrer: string; pdf: boolean } | null {
+  if (/^https?:/.test(item.url))
+    return { url: item.url, referrer: item.referrer ?? '', pdf: false };
+  const isPdf = /\.pdf$/i.test(item.filename) || item.mime === 'application/pdf';
+  if (!item.url.startsWith('blob:') || !isPdf || !tab || !/^https?:/.test(tab)) return null;
+  const origin = (u: string) => {
+    try {
+      return new URL(u).origin;
+    } catch {
+      return '';
+    }
+  };
+  if (own && origin(tab) === origin(own)) return null;
+  const url = tab.split('#')[0];
+  return { url, referrer: url, pdf: true };
+}
+
+/** A new download: ask where it should go, while it carries on. Downloads this add-on starts itself
+ *  (the person's own choice, carried out) and any whose file cannot be fetched again are left alone. */
+export async function onCreated(item: Created) {
   if (item.byExtensionId === browser.runtime.id) return;
-  if (!/^https?:/.test(item.url)) return;
+  let tab: string | undefined;
+  let own: string | undefined;
+  if (!/^https?:/.test(item.url)) {
+    // The viewer's button was just pressed in the tab in front.
+    const [front] = await browser.tabs
+      .query({ active: true, lastFocusedWindow: true })
+      .catch(() => []);
+    tab = front?.url;
+    own = await config().then(
+      (c) => c.server,
+      () => undefined,
+    );
+  }
+  const src = sourceOf(item, tab, own);
+  if (!src) return;
   const p: Pending = {
     id: item.id,
-    url: item.url,
+    url: src.url,
     name:
       (item.filename || '').split(/[\\/]/).pop() ||
-      decodeURIComponent(item.url.split('/').pop() || 'download'),
+      decodeURIComponent(src.url.split('/').pop() || 'download'),
     mime: item.mime ?? '',
     size: item.totalBytes ?? -1,
-    referrer: item.referrer ?? '',
+    referrer: src.referrer,
+    ...(src.pdf ? { pdf: true } : {}),
   };
   const q = new URLSearchParams({ p: JSON.stringify(p) });
   await browser.windows.create({
@@ -181,6 +233,7 @@ export async function keepInVault(p: Pending): Promise<string> {
   if (!r.ok) throw new Error(`the site answered ${r.status}`);
   const bytes = new Uint8Array(await r.arrayBuffer());
   if (!bytes.length) throw new Error('the site sent nothing');
+  if (p.pdf && !isPdf(bytes)) throw new Error('the tab’s address did not give the PDF back');
   const from = p.referrer || p.url;
 
   if (/\.zip$/i.test(p.name) || p.mime === 'application/zip') {
@@ -209,6 +262,12 @@ export async function keepInVault(p: Pending): Promise<string> {
     },
   ]);
   return `${p.name}, as a note with the file.`;
+}
+
+/** A PDF's header, which the format allows anywhere in the first kilobyte. */
+export function isPdf(bytes: Uint8Array): boolean {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
+  return head.includes('%PDF-');
 }
 
 /** The audio every song already holds, so a file already in Music is not added twice. */

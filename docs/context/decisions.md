@@ -17509,3 +17509,38 @@ new tab sets it — on the computer and in the phone's + sheet. **The side opene
 note there. Ctrl+K's box over a page and Home's box keep the 2026-11-23 rule. Checked:
 `Frame.test.ts` (Enter on words: the web on `/f/new`, the note on `/f/new?side`), `usability-check`
 (*someone reading a paper with a note beside it*: Enter in the side opens the note).
+
+## 2026-12-10 — A PDF saved from Firefox's viewer gets formicaria's question, not the system's Save dialog `#ui` `#vault`
+
+> **Extends** *a question for every download* (2026-11-15, later) and 2026-12-07 to the one download
+> that escaped it.
+
+**The owner**, on a paper opened from the web in Firefox's PDF viewer: *"when I click the download
+button in the reader I see no option to keep it in fm"*.
+
+**Found** (Firefox 153 ESR's own code, then the real browser headless): the viewer's button and
+Ctrl+S call `saveURL(blobUrl, originalUrl, …, aSkipPrompt = false)` (`PdfjsParent._saveURL`), and
+`promiseTargetFile` turns a forced prompt into the **system's Save dialog** whatever Firefox's
+download settings say. Once a place was picked, the download Firefox listed had a `blob:` address
+(revoked once saved, no referrer; the downloads API never shows an add-on the original), and the
+add-on passed over every non-`http(s)` download. So there was no question either before or after.
+
+**Decided.**
+1. **`formicaria.cfg` drops the forced prompt for the viewer alone**: a `saveURL` call with a `blob:`
+   address *and* an original address. Every other caller in Firefox 153 passes no original address
+   (Save Link As, a link dropped on the downloads button, Alt+click) and keeps Firefox's behaviour.
+   With Firefox set to always ask where to save, the dialog still comes.
+2. **The add-on asks about it and fetches it from the tab's web address** (`downloads.ts`
+   `sourceOf`), the tab in front when it started, and keeps it only if the bytes are a PDF
+   (`isPdf`); otherwise *Left in Downloads*. A PDF of the vault (formicaria's own address) is not
+   asked about. Any other `blob:` download still is not (the add-on cannot fetch it again).
+3. **A PDF changed in the viewer** (a form filled in) is kept as the site serves it; the changed copy
+   is the original in Downloads, so *Downloads folder* is the choice for it.
+
+**Checked:** `downloads.test.ts`, and `browser-check` (*a PDF saved from Firefox's viewer is asked
+about, from its web address* · *Keep in formicaria makes a note holding the PDF*): a real PDF in the
+viewer, its own button clicked by WebDriver.
+
+**Four questions.** `#ui`, `#vault`. Extends the 2026-11-15 entry; changes one Firefox behaviour inside
+formicaria's browser (the viewer's Save dialog becomes the question, which has *Choose a folder…*);
+nothing new ships. **Permitted.**

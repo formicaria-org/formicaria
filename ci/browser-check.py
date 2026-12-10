@@ -210,11 +210,36 @@ PIXEL = base64.b64decode(
 )
 
 
+TEST_PDF = f"http://localhost:{TEST_PORT}/paper.pdf"
+
+
+def tiny_pdf(text: str) -> bytes:
+    """A one-page PDF holding `text`, its cross-reference table exact, so Firefox's viewer opens it."""
+    stream = f"BT /F1 18 Tf 72 720 Td ({text}) Tj ET".encode()
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+            b"/Resources << /Font << /F1 5 0 R >> >> >>",
+            b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, at = bytearray(b"%PDF-1.4\n"), []
+    for i, o in enumerate(objs, 1):
+        at.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % a for a in at)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return bytes(out)
+
+
 def serve_test_page(work: Path) -> subprocess.Popen:
-    """A page holding one of each kind, on `localhost` (formicaria's own `127.0.0.1` is not a web page)."""
+    """A page holding one of each kind, on `localhost` (formicaria's own `127.0.0.1` is not a web page);
+    beside it a PDF, for Firefox's own viewer."""
     d = work / "testpage"
     d.mkdir(parents=True, exist_ok=True)
     (d / "pixel.png").write_bytes(PIXEL)
+    (d / "paper.pdf").write_bytes(tiny_pdf("Ants carry leaves home."))
     (d / "page.html").write_text(
         "<!doctype html><html><head><title>Test walks</title></head><body>"
         "<p id=p>The path <b>climbs</b> gently through the pines.</p>"
@@ -407,6 +432,96 @@ def click_chrome(m: "Marionette", selector: str) -> None:
     m.cmd("Marionette:SetContext", {"value": "chrome"})
     el = m.cmd("WebDriver:FindElement", {"using": "css selector", "value": selector})["value"]
     m.cmd("WebDriver:ElementClick", {"id": next(iter(el.values()))})
+
+
+def pdf_download(m: "Marionette") -> dict:
+    """**A PDF saved from Firefox's own viewer is asked about too** (2026-12-10; the owner, on a paper
+    opened from the web: the viewer's download button offered no way to keep it in formicaria). The
+    viewer saves from a `blob:` address with no referrer, which the add-on used to pass over. Here: a
+    PDF open in the viewer, its own download button pressed; the question must open, name the PDF's
+    web address, and *Keep in formicaria* must make a note holding the PDF."""
+    out = {"pdf_download_asks": False, "pdf_download_kept": False}
+    m.cmd("Marionette:SetContext", {"value": "chrome"})
+    m.cmd("WebDriver:ExecuteScript", {"args": [TEST_PDF], "script": """
+        const sp = Services.scriptSecurityManager.getSystemPrincipal();
+        gBrowser.selectedTab = gBrowser.addTab(arguments[0], { triggeringPrincipal: sp });"""})
+    time.sleep(5)
+
+    def handles() -> list:
+        hs = m.cmd("WebDriver:GetWindowHandles")
+        return hs if isinstance(hs, list) else hs.get("value", hs)
+
+    def tab_at(needle: str) -> bool:
+        m.cmd("Marionette:SetContext", {"value": "chrome"})
+        for h in handles():
+            m.cmd("WebDriver:SwitchToWindow", {"handle": h})
+            m.cmd("Marionette:SetContext", {"value": "content"})
+            here = m.cmd("WebDriver:ExecuteScript", {"args": [], "script": "return location.href;"})
+            if needle in str(here.get("value") if isinstance(here, dict) else here):
+                return True
+            m.cmd("Marionette:SetContext", {"value": "chrome"})
+        return False
+
+    before = set(handles())
+    if not tab_at("paper.pdf"):
+        print("browser-check: the PDF's tab was not found")
+        return out
+    # The viewer's own button, pressed as a person presses it, once the PDF is shown.
+    shown = None
+    for _ in range(30):
+        shown = m.cmd("WebDriver:ExecuteScript", {"args": [], "script": """
+            return { pages: document.getElementById('pageNumber')?.max || '',
+                     text: document.querySelector('.textLayer')?.textContent || '' };"""})
+        shown = shown.get("value", shown) if isinstance(shown, dict) else shown
+        if shown.get("text"):
+            break
+        time.sleep(0.5)
+    el = m.cmd("WebDriver:FindElement", {"using": "css selector", "value": "#downloadButton"})
+    el = el.get("value", el)
+    try:
+        m.cmd("WebDriver:ElementClick", {"id": el.get("element-6066-11e4-a52e-4f735466cecf") or el.get("ELEMENT")})
+        pressed = {"shown": shown, "clicked": True}
+    except Exception as e:  # noqa: BLE001 - a button out of view in a narrow window: pressed by script
+        m.cmd("WebDriver:ExecuteScript", {"args": [], "script": "document.getElementById('downloadButton').click();"})
+        pressed = {"shown": shown, "clicked": f"by script ({e})"}
+    print(f"browser-check: the viewer's download button: {pressed}")
+    time.sleep(6)
+    m.cmd("Marionette:SetContext", {"value": "chrome"})
+    if not any(h not in before for h in handles()) or not tab_at("choose.html"):
+        m.cmd("Marionette:SetContext", {"value": "chrome"})
+        listed = m.cmd("WebDriver:ExecuteAsyncScript", {"args": [], "script": """
+            const done = arguments[arguments.length - 1];
+            const { Downloads } = ChromeUtils.importESModule('resource://gre/modules/Downloads.sys.mjs');
+            Downloads.getList(Downloads.ALL).then(l => l.getAll()).then(ds => done(ds.map(d => ({
+              url: d.source.url, original: d.source.originalUrl, target: d.target.path, done: d.succeeded,
+              error: d.error && String(d.error) })))).catch(e => done(String(e)));"""})
+        print(f"browser-check: no question opened for the PDF; Firefox's downloads: {json.dumps(listed)[:600]}")
+        prefs = m.cmd("WebDriver:ExecuteScript", {"args": [], "script": """
+            const g = (n) => { try { return Services.prefs.getPrefType(n) === 128 ? Services.prefs.getBoolPref(n) : Services.prefs.getPrefType(n) === 64 ? Services.prefs.getIntPref(n) : Services.prefs.getStringPref(n); } catch { return null; } };
+            return Object.fromEntries(['browser.download.useDownloadDir', 'browser.download.always_ask_before_handling_new_types',
+              'pdfjs.disabled', 'browser.download.folderList', 'browser.download.dir', 'pdfjs.enableScripting'].map(n => [n, g(n)]));"""})
+        print(f"browser-check: download prefs: {json.dumps(prefs)[:600]}")
+        to_ordinary_window(m)
+        return out
+    asked = m.cmd("WebDriver:ExecuteScript", {"args": [], "script": """
+        const p = JSON.parse(new URLSearchParams(location.search).get('p') || '{}');
+        document.getElementById('vault').click();
+        return { url: p.url, pdf: p.pdf, name: p.name, what: document.getElementById('what').textContent };"""})
+    asked = asked.get("value", asked) if isinstance(asked, dict) and "value" in asked else asked
+    print(f"browser-check: the PDF's question: {json.dumps(asked)[:300]}")
+    out["pdf_download_asks"] = asked.get("url") == TEST_PDF and asked.get("pdf") is True
+    to_ordinary_window(m)
+    for _ in range(30):
+        time.sleep(1)
+        notes = post("/api/page_notes", {"url": TEST_PDF})
+        if notes:
+            break
+    body = post("/api/get", {"id": notes[0]["id"]}).get("body", "") if notes else ""
+    print(f"browser-check: the PDF kept as {body[:200]!r}")
+    out["pdf_download_kept"] = "(asset:sha256-" in body and "paper.pdf" in body
+    m.cmd("WebDriver:ExecuteScript", {"args": [], "script": """
+        for (const t of [...gBrowser.tabs]) if (t.linkedBrowser.currentURI.spec.includes('paper.pdf')) gBrowser.removeTab(t);"""})
+    return out
 
 
 def to_ordinary_window(m: "Marionette") -> None:
@@ -826,6 +941,11 @@ def settings_page(ff: Path, work: Path) -> dict:
         print(f"browser-check: the download question: {json.dumps(dl)[:300]}")
         seen["download_question_alone"] = (dl.get("opened") == 1 and len(dl.get("tabs", [])) == 1
                                            and "choose.html" in dl["tabs"][0])
+        try:
+            seen.update(pdf_download(m))
+        except Exception as e:  # noqa: BLE001 - reported as failed checks
+            print(f"browser-check: a PDF from the viewer: {e}")
+            to_ordinary_window(m)
         # **Bring in**, end to end (research §11): a note in a tab of its own, then from a page each kind
         # of thing, and each must arrive in the note on disk as itself, with where it came from.
         try:
@@ -852,6 +972,7 @@ def settings_page(ff: Path, work: Path) -> dict:
         for k in ("bring_text", "bring_image", "bring_table", "bring_chip", "snip", "page_in_notes", "star_note", "star_panel_says", "star_again_no_copy", "star_remove_both", "private_addon_allowed", "private_window", "fire_asks",
                   "fire_closes_web_tabs", "fire_keeps_the_kept", "fire_counted_once", "theme_fire_icon", "theme_fire_panel",
                   "theme_fire_private", "theme_ant", "theme_beside", "links_are_tabs", "popup_is_its_page", "download_question_alone",
+                  "pdf_download_asks", "pdf_download_kept",
                   "feature_tab", "note_tab", "split_formicaria_tabs", "quick_switch", "plus_suggests", "one_row", "whole_app_to_notes",
                   "old_tabs_carried", "bare_toolbar"):
             seen.setdefault(k, False)
@@ -1027,7 +1148,7 @@ def main() -> None:
             finally:
                 testpage.terminate()
             print(f"browser-check: the walk read {json.dumps(page)}")
-            mine = ("star_", "fire_", "private_", "closing_", "theme_")
+            mine = ("star_", "fire_", "private_", "closing_", "theme_", "pdf_")
             sys.exit(0 if all(v is True for k, v in page.items() if k.startswith(mine)) else 1)
         kit, base = [], []
         for i in range(RUNS):
@@ -1087,6 +1208,8 @@ def main() -> None:
             "a link a page opens becomes a tab of this window": page.get("links_are_tabs") is True,
             "a sign-in popup holds only the page the site opened": page.get("popup_is_its_page") is True,
             "the download question's window holds only the question": page.get("download_question_alone") is True,
+            "a PDF saved from Firefox's viewer is asked about, from its web address": page.get("pdf_download_asks") is True,
+            "...and Keep in formicaria makes a note holding the PDF": page.get("pdf_download_kept") is True,
             "bring in: a passage arrives quoted, with its source": page.get("bring_text") is True,
             "bring in: an image arrives kept in the vault": page.get("bring_image") is True,
             "bring in: a table arrives as a table": page.get("bring_table") is True,

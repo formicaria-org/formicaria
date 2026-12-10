@@ -217,6 +217,10 @@ The button you press is highlighted, with a line saying what happens, and the qu
 - **Choose a folder…**: Firefox asks where to save it; the copy in Downloads goes once you have
   picked a place.
 
+A **PDF open in Firefox's viewer** asks the same question when you press the viewer's download
+button (or Ctrl+S), and formicaria keeps it from the PDF's web address. If you filled in a form in the
+viewer, choose **Downloads folder** to keep your filled-in copy.
+
 Closing the question without choosing leaves the file in your Downloads folder, so a download is
 never lost. If formicaria cannot take a file, or you cancel the folder picker, it stays in Downloads
 and a notification says why.
