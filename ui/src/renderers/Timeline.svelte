@@ -4,7 +4,7 @@
   import EditedBy from '../lib/EditedBy.svelte';
   import { lastEditFor } from '../lib/activity.svelte';
   import { dayHeading } from '../lib/calendar';
-  import { dayOfInstant } from '../lib/appTime';
+  import { dayOfInstant, formatMoment } from '../lib/appTime';
   import type { ObjectMeta } from '../lib/types';
   import EmptyState from '../lib/EmptyState.svelte';
   import AssetMissing from '../lib/AssetMissing.svelte';
@@ -12,10 +12,11 @@
   import { assetUrl } from '../lib/ipc';
   import { relativeTime } from '../lib/stamp';
 
-  // A Logseq-style journal: every note under the day it was created, newest day
-  // first. Cards arrive already sorted newest-created-first (the `recent` query),
-  // so same-day notes are contiguous and we just partition them into day buckets
-  // in order. No status literal here — renderer-safe.
+  // A Logseq-style journal: every note under the day it was last written, newest day first. Cards
+  // arrive sorted newest-created-first (the `recent` query); **a note edited since it was made comes
+  // up to the day of that edit** (the owner, 2026-12-15: *"in the timeline of notes, I want to see
+  // the most recently modified too"*), said as *edited*, so the stream is what was written lately,
+  // new or not. Each note still appears once. No status literal here — renderer-safe.
   let {
     cards,
     onopen,
@@ -53,6 +54,24 @@
   /// DOM. Thirty is a number picked to be changed once someone has watched it on a real vault;
   /// what matters is that the cap is visible and has a button, rather than silently truncating.
   const PAGE = 30;
+
+  /// **Edited, not just saved once after being made**: a new note's first save lands seconds after
+  /// it is created, and calling every new note *edited* would make the word mean nothing.
+  const EDIT_AFTER_MS = 10 * 60_000;
+  const editedAt = (c: ObjectMeta): string | null => {
+    const u = Date.parse(c.updated);
+    return Number.isFinite(u) && u - Date.parse(c.created) > EDIT_AFTER_MS ? c.updated : null;
+  };
+  /// The whole story on hover: when it was made, and when last edited.
+  const written = (c: ObjectMeta) =>
+    `Created ${formatMoment(c.created)}` +
+    (editedAt(c) ? ` · edited ${formatMoment(c.updated)}` : '');
+  /// The moment that places a note in the stream: its last edit, else its creation.
+  const lastWritten = (c: ObjectMeta) => editedAt(c) ?? c.created;
+  /// Newest written first. A stable sort keeps the server's newest-created order between equals.
+  let ordered = $derived(
+    [...cards].sort((a, b) => Date.parse(lastWritten(b)) - Date.parse(lastWritten(a))),
+  );
   let shown = $state(PAGE);
   /// **Reset when the underlying set changes — not when it merely moves.** This read
   /// `void cards.length`, which `refresh()` re-triggers on every `changed` poll beat because it
@@ -77,7 +96,7 @@
 
   /// The window applies to the feed only. The compact list keeps the behaviour it always had, so
   /// this change cannot alter the view that already existed.
-  let visible = $derived(mode === 'feed' ? cards.slice(0, shown) : cards);
+  let visible = $derived(mode === 'feed' ? ordered.slice(0, shown) : ordered);
 
   let days = $derived.by(() => {
     const out: { key: string; heading: string; items: ObjectMeta[] }[] = [];
@@ -88,7 +107,7 @@
       // local day. East of Greenwich those disagree from midnight until the offset elapses: at
       // UTC+8 a note written at 00:30 was filed under "Yesterday" every night until 08:00.
       // Caught by a test that ran past midnight.
-      const key = dayOfInstant(c.created);
+      const key = dayOfInstant(lastWritten(c));
       let bucket = out[out.length - 1];
       if (!bucket || bucket.key !== key) {
         bucket = { key, heading: dayHeading(key), items: [] };
@@ -136,7 +155,9 @@
                   <header class="byline">
                     <EditedBy edit={lastEditFor(card.id)} />
                     <VaultBadge vault={card.vault} />
-                    <span class="when">{relativeTime(card.created)}</span>
+                    <span class="when" title={written(card)}
+                      >{editedAt(card) ? 'edited ' : ''}{relativeTime(lastWritten(card))}</span
+                    >
                   </header>
 
                   <!-- **The one control that opens the note**, and it wraps the picture as well as
@@ -227,7 +248,12 @@
                     <span class="type" data-type={card.type}>{card.type}</span>
                   {/if}
                   <span class="what">
-                    <span class="title">{card.title ?? card.preview ?? card.id}</span>
+                    <span class="title"
+                      >{card.title ?? card.preview ?? card.id}{#if editedAt(card)}<span
+                          class="edited"
+                          title={written(card)}>edited</span
+                        >{/if}</span
+                    >
                     {#if card.title && card.preview}<span class="preview">{card.preview}</span>{/if}
                     {#if card.vault || card.tags.length}
                       <span class="tags">
@@ -481,6 +507,12 @@
     color: var(--text);
     font-size: 0.9rem;
     overflow-wrap: anywhere;
+  }
+  /* A compact row's *edited*: why a note made long ago sits under a recent day. */
+  .edited {
+    margin-left: var(--space-2, 0.5rem);
+    font-size: 0.7rem;
+    color: var(--text-muted);
   }
   .preview {
     font-size: 0.76rem;

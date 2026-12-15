@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keepScroll } from './lib/keepScroll';
   import { toggledTheme } from './lib/start';
   import { searchUrl, loadPrivacy, phoneVpn, FIRED, forgetOnClosing } from './lib/privacy.svelte';
   import PrivacySheet from './lib/PrivacySheet.svelte';
@@ -4043,6 +4044,7 @@
             class="cell"
             class:active={i === focused}
             class:beside={i === besideIndex}
+            use:keepScroll={i === focused || i === besideIndex}
             style="grid-column: span {Math.min(
               pane.colSpan,
               workspace.cols,

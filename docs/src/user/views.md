@@ -66,7 +66,13 @@ date and who last touched it](../images/board.png)
     in its slot, as tall as it is long; one with only a date, or one that runs across days, is a
     bar above the hours. A line marks the time now. On a narrow screen the days scroll sideways
     and open on today.
-  - **List** — a sorted, soonest-first list.
+  - **List** — a sorted, soonest-first list. Each row starts with its time, in a column of its own,
+    so the times of a busy day line up; a row with only a date leaves it empty.
+
+  Every time carries the zone it is shown in — *14:30 GMT+1* — in all three layouts, and the week
+  says it once more above its hours. On a narrow screen an entry too small for all three keeps its
+  time and title, and the zone is read from the label at the top. It is the offset on that item's own day, so a meeting after
+  the clocks change shows the offset it will have then.
 
   ![The Agenda in Month layout: a calendar grid for September with notes on their due
   days](../images/agenda.png)
@@ -75,8 +81,9 @@ date and who last touched it](../images/board.png)
   one to see only its options, or type in **Search settings** to find an option wherever it is
   (it understands "update", "backup", "shortcut" and the like). A longer explanation is under
   **More**. On a phone the list is the first screen and a category the second.
-- **Timeline** — a journal: every note grouped under the day it was created,
-  newest first.
+- **Timeline** — a journal: every note grouped under the day it was last written, newest first. A
+  note you changed after the day you made it moves up to the day of the change and says *edited*;
+  hold the pointer on it to see when it was made.
 - **Collaboration** — the open [proposals](./collaboration.md#proposals) across
   your vaults: notes that propose a change to a git branch, newest first. Open one
   to read it and its discussion. Notes still in conflict after a merge are listed at

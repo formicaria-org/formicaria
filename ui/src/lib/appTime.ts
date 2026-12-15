@@ -11,6 +11,7 @@
 // rest of `ui/src`.
 
 import { deviceZone } from './zoneLabel';
+import { parseStamp } from './stamp';
 
 /** The server's `clock` answer (contract `v: 1`; fields are only ever added). */
 export interface ClockAnswer {
@@ -174,4 +175,41 @@ export function formatMoment(
 /** The day of a moment, worded: `24 Oct 2026`. Empty for anything that is not a time. */
 export function formatDay(iso: string | null | undefined): string {
   return formatMoment(iso, { day: 'numeric', month: 'short', year: 'numeric' }, 'en-GB');
+}
+
+/** Minutes the app's clock is ahead of UTC at the moment `ms`. */
+export function offsetMinutesAt(ms: number): number {
+  const minute = Math.floor(ms / 60_000) * 60_000;
+  const p = partsOf(minute);
+  return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - minute) / 60_000);
+}
+
+/** `480` → `GMT+8`, `330` → `GMT+5:30`, `-180` → `GMT-3`, `0` → `GMT` — the form `Intl` calls
+ *  `shortOffset`, written here so a fixed-offset app clock (`+05:45`) reads the same way. */
+export function offsetText(minutes: number): string {
+  if (!minutes) return 'GMT';
+  const a = Math.abs(minutes);
+  const m = a % 60;
+  return `GMT${minutes < 0 ? '-' : '+'}${Math.floor(a / 60)}${m ? `:${pad(m)}` : ''}`;
+}
+
+/** The zone a stamp's clock time is shown in — the app clock's offset **on that stamp's day and
+ *  hour**, so a meeting after a daylight-saving change reads with the offset it will have, not
+ *  today's. '' for an all-day stamp (or none): a day has no zone to show. */
+export function stampOffset(raw: string | null | undefined): string {
+  const s = parseStamp(raw);
+  if (!s?.time) return '';
+  const [y, mo, d] = s.day.split('-').map(Number);
+  const [h, mi] = s.time.split(':').map(Number);
+  // The wall clock read as if it were UTC, then pulled back by the zone's offset; a second pass
+  // settles the hour either side of a change of offset.
+  const wall = Date.UTC(y, mo - 1, d, h, mi);
+  let off = offsetMinutesAt(wall);
+  off = offsetMinutesAt(wall - off * 60_000);
+  return offsetText(off);
+}
+
+/** The zone of the time a note shows: its due time's, else its start's. '' when neither is timed. */
+export function timeZoneOf(start: string | null | undefined, due: string | null | undefined): string {
+  return stampOffset(due) || stampOffset(start);
 }

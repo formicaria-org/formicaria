@@ -15,7 +15,7 @@
     timedBlocks,
     type Day,
   } from '../lib/calendar';
-  import { appNowMinutes, appToday } from '../lib/appTime';
+  import { appNowMinutes, appToday, appZone, stampOffset, timeZoneOf } from '../lib/appTime';
   import { urgency } from '../lib/urgency';
   import { dayOf, timeRange } from '../lib/stamp';
   import VaultBadge from '../lib/VaultBadge.svelte';
@@ -38,6 +38,20 @@
     onopen,
     range = 'month',
   }: { cards: ObjectMeta[]; onopen: (id: string) => void; range?: 'month' | 'week' } = $props();
+
+  // **Every time carries its zone** (the owner, 2026-12-15: a day with several notes did not say at
+  // a glance at which time, or in which zone). A bar or block leads with its time, in bold, and the
+  // offset of the app's clock on that day beside it; the tooltip names the zone in full.
+  const zoneOf = (c: ObjectMeta) => timeZoneOf(c.start, c.due);
+  const tip = (c: ObjectMeta, extra = '') => {
+    const t = timeRange(c.start, c.due);
+    return (
+      extra +
+      (c.title ?? c.preview ?? '') +
+      (t ? ` · ${t} ${zoneOf(c)} (${appZone()})` : '') +
+      (calledOff(c) ? ' (called off)' : '')
+    );
+  };
 
   // Today and now on the app's clock (2026-10-24), refreshed each minute below.
   let todayIso = $state(appToday());
@@ -98,6 +112,8 @@
     const starts = weeks[0].flatMap((d) => timedBlocks(cards, d.date).map((b) => b.from));
     return Math.max(0, Math.min(7, Math.floor(Math.min(...starts, 24 * 60) / 60) - 1));
   });
+  /** The offset the week's hours are on, read at midday on its middle day. */
+  let weekZone = $derived(range === 'week' ? stampOffset(`${weeks[0][3].date}T12:00`) : '');
   let nowMinutes = $state(appNowMinutes());
   $effect(() => {
     const id = setInterval(() => {
@@ -139,7 +155,10 @@
     <div class="grid week" bind:this={scroller}>
       <div class="week-inner">
         <div class="week-head">
-          <span class="gutter" aria-hidden="true"></span>
+          <!-- The zone the hour labels below are on, once, where a reader's eye goes for it. -->
+          <span class="gutter gutter-zone" title={`Hours on the app's clock: ${appZone()}`}
+            >{weekZone}</span
+          >
           <div class="days">
             <div class="weekday-row">
               {#each WEEKDAYS as wd (wd)}<span class="weekday">{wd}</span>{/each}
@@ -168,12 +187,13 @@
                       style="grid-column: {bar.startCol + 1} / {bar.endCol +
                         2}; grid-row: {bar.lane + 1};"
                       onclick={() => onopen(bar.card.id)}
-                      title={`${bar.card.title ?? bar.card.preview ?? ''}${calledOff(bar.card) ? ' (called off)' : ''}`}
+                      title={tip(bar.card)}
                     >
                       {#if bar.card.hard}<span class="hard" aria-hidden="true">◆</span>{/if}
                       {#if !bar.continuesLeft}<VaultBadge vault={bar.card.vault} dot />{/if}
                       {#if !bar.continuesLeft && timeRange(bar.card.start, bar.card.due)}
                         <span class="ev-time">{timeRange(bar.card.start, bar.card.due)}</span>
+                        <span class="ev-zone">{zoneOf(bar.card)}</span>
                       {/if}
                       <span class="ev-title"
                         >{bar.card.title ?? bar.card.preview ?? bar.card.id}</span
@@ -207,15 +227,17 @@
                       b.from} / 60 * var(--hour)); left: {(b.col / b.cols) * 100}%; width: {100 /
                       b.cols}%;"
                     onclick={() => onopen(b.card.id)}
-                    title={(b.clash ? 'Clashes with another meeting — ' : '') +
-                      (b.card.title ?? b.card.preview ?? '')}
+                    title={tip(b.card, b.clash ? 'Clashes with another meeting — ' : '')}
                   >
                     <span class="block-time">
                       {#if b.card.hard}<span class="hard" aria-hidden="true">◆</span>{/if}
                       <VaultBadge vault={b.card.vault} dot />
-                      {b.to - b.from < 60
-                        ? timeRange(b.card.start, b.card.due).slice(0, 5)
-                        : timeRange(b.card.start, b.card.due)}
+                      <span class="block-clock"
+                        >{b.to - b.from < 60
+                          ? timeRange(b.card.start, b.card.due).slice(0, 5)
+                          : timeRange(b.card.start, b.card.due)}</span
+                      >
+                      <span class="ev-zone">{zoneOf(b.card)}</span>
                     </span>
                     {#if b.clash}<span class="clash-mark">⚠ clash</span>{/if}
                     <span class="block-title">{b.card.title ?? b.card.preview ?? b.card.id}</span>
@@ -255,12 +277,13 @@
                 style="grid-column: {bar.startCol + 1} / {bar.endCol + 2}; grid-row: {bar.lane +
                   1};"
                 onclick={() => onopen(bar.card.id)}
-                title={bar.card.title ?? bar.card.preview ?? ''}
+                title={tip(bar.card)}
               >
                 {#if bar.card.hard}<span class="hard" aria-hidden="true">◆</span>{/if}
                 {#if !bar.continuesLeft}<VaultBadge vault={bar.card.vault} dot />{/if}
                 {#if !bar.continuesLeft && timeRange(bar.card.start, bar.card.due)}
                   <span class="ev-time">{timeRange(bar.card.start, bar.card.due)}</span>
+                  <span class="ev-zone">{zoneOf(bar.card)}</span>
                 {/if}
                 <span class="ev-title">{bar.card.title ?? bar.card.preview ?? bar.card.id}</span>
               </button>
@@ -430,9 +453,41 @@
      the titles aligned down a column of bars; it never shrinks away. */
   .ev-time {
     flex: 0 0 auto;
-    font-size: 0.68rem;
+    font-size: 0.72rem;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
-    opacity: 0.85;
+  }
+  /* The zone beside a time: smaller and muted, so the time is what the eye lands on. */
+  .ev-zone {
+    flex: 0 0 auto;
+    font-size: 0.62rem;
+    font-weight: 400;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .block-clock {
+    font-weight: 600;
+  }
+  /* **On a narrow entry the title wins** (seen at a phone's width, 2026-12-15): a day column of
+     5.5rem or a month cell of 50px has no room for time, zone and title, and the zone is the one
+     said elsewhere — in the label beside M/W/L, above the week's hours, and in the tooltip. So an
+     entry measures itself and drops the zone below 9rem. */
+  .event,
+  .block {
+    container-type: inline-size;
+  }
+  @container (max-width: 9rem) {
+    .ev-zone {
+      display: none;
+    }
+  }
+  .gutter-zone {
+    align-self: end;
+    font-size: 0.62rem;
+    color: var(--text-muted);
+    text-align: right;
+    padding: 0 0.3rem 0.2rem 0;
+    white-space: nowrap;
   }
   /* ---- The week's time grid ---- */
   .grid.week {
@@ -588,10 +643,10 @@
     display: flex;
     align-items: center;
     gap: 0.2rem;
-    font-size: 0.66rem;
+    font-size: 0.7rem;
     font-variant-numeric: tabular-nums;
-    opacity: 0.85;
     white-space: nowrap;
+    overflow: hidden;
   }
   .block-title {
     font-size: 0.72rem;

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { calledOff } from '../lib/calledOff';
   import { urgency, urgencyOf, relativeDue, urgencyLabel, URGENCY_ORDER } from '../lib/urgency';
-  import { formatStamp } from '../lib/stamp';
+  import { dayOf, formatStamp, parseStamp, timeRange } from '../lib/stamp';
+  import { appZone, timeZoneOf } from '../lib/appTime';
   import VaultBadge from '../lib/VaultBadge.svelte';
   import EditedBy from '../lib/EditedBy.svelte';
   import { lastEditFor } from '../lib/activity.svelte';
@@ -12,6 +13,16 @@
   // sorted (soonest first) by the query layer; this renderer only paints the
   // derived urgency and flags hard deadlines. No status literal appears here.
   let { cards, onopen }: { cards: ObjectMeta[]; onopen: (id: string) => void } = $props();
+
+  // **The clock leads the row, with its zone** (the owner, 2026-12-15: a day with several tasks did
+  // not say at a glance at which time, or in which zone). A row reads its due time — or, when the
+  // note starts and ends on one day, its window — in a column of its own, so a day's times line up
+  // down the list, and every time carries the offset of the app's clock it is shown on.
+  function rowTime(c: ObjectMeta): { time: string; zone: string } {
+    const sameDay = !!c.start && dayOf(c.start) === dayOf(c.due);
+    const time = sameDay ? timeRange(c.start, c.due) : (parseStamp(c.due)?.time ?? '');
+    return { time, zone: time ? timeZoneOf(sameDay ? c.start : null, c.due) : '' };
+  }
 
   // Group into urgency bands (Things-style "Overdue / This week / Later"). The
   // incoming sort is preserved within each band; empty bands are dropped. Labels
@@ -43,6 +54,7 @@
             <span class="section-count">{group.items.length}</span>
           </h3>
           {#each group.items as card (card.id)}
+            {@const t = rowTime(card)}
             <button
               class="row"
               class:called-off={calledOff(card)}
@@ -50,6 +62,12 @@
               onclick={() => onopen(card.id)}
             >
               <span class="marker" aria-hidden="true"></span>
+              <span class="clock" title={t.time ? `${t.time} ${t.zone} (${appZone()})` : undefined}>
+                {#if t.time}
+                  <span class="time">{t.time}</span>
+                  <span class="zone">{t.zone}</span>
+                {/if}
+              </span>
               <span class="what">
                 <span class="title">{card.title ?? card.preview ?? card.id}</span>
                 {#if card.vault || card.tags.length}
@@ -62,7 +80,7 @@
               </span>
               <span class="when">
                 {#if card.hard}<span class="hard" title="hard deadline">◆</span>{/if}
-                <span class="date">{formatStamp(card.due)}</span>
+                <span class="date">{formatStamp(dayOf(card.due))}</span>
                 <span class="rel">{relativeDue(card.due)}</span>
               </span>
             </button>
@@ -120,7 +138,7 @@
   }
   .row {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto 5.6rem 1fr auto;
     align-items: center;
     gap: var(--space-3);
     padding: var(--space-2) var(--space-3);
@@ -149,6 +167,27 @@
     height: 0.6rem;
     border-radius: 50%;
     background: var(--urgency, var(--text-muted));
+  }
+  /* The time column: fixed width so a day's times align; the time bold, its zone beneath. Empty
+     for an all-day note, which keeps its place in the column rather than shifting its title. */
+  .clock {
+    display: flex;
+    flex-direction: column;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    line-height: 1.2;
+  }
+  .time {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--text);
+  }
+  .zone {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+  }
+  .called-off .time {
+    text-decoration: line-through;
   }
   .what {
     min-width: 0;
@@ -183,10 +222,18 @@
     color: var(--tag-fg);
   }
   .when {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: var(--space-1);
+    justify-items: end;
     align-items: baseline;
-    gap: var(--space-2);
     white-space: nowrap;
+  }
+  .when .date {
+    grid-column: 2;
+  }
+  .when .rel {
+    grid-column: 1 / 3;
   }
   .hard {
     color: var(--due-hard-fg);
@@ -199,7 +246,6 @@
   .rel {
     font-size: var(--text-xs);
     color: var(--text-muted);
-    min-width: 5.5rem;
     text-align: right;
   }
 </style>

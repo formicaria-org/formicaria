@@ -50,7 +50,7 @@ describe('which downloads are asked about', () => {
     expect(
       sourceOf({ url: 'blob:resource://pdf.js/1', filename: '/d/a.pdf' }, undefined, own),
     ).toBeNull();
-    expect(sourceOf({ url: 'file:///home/a.pdf', filename: '/d/a.pdf' }, paper, own)).toBeNull();
+    expect(sourceOf({ url: 'file:///home/user/a.pdf', filename: '/d/a.pdf' }, paper, own)).toBeNull();
   });
 });
 

@@ -43,8 +43,9 @@ computer's own setting is wrong, or when you want to see your agenda on another 
 travelling. Each device has its own setting. The same note shows at the right hour on every
 device — 18:00 on a laptop in Tokyo, 10:00 on one in Berlin.
 
-The small label beside the agenda's M / W / L switch says which zone you are looking at — for
-example *Berlin · GMT+1*; hold the pointer on it to see the clock your notes are kept on.
+Every time in the agenda says its zone beside it — *14:30 GMT+1* — and the small label beside the
+M / W / L switch names it — for example *Berlin · GMT+1*; hold the pointer on it to see the clock
+your notes are kept on.
 
 That works because each notebook has one clock its times are kept on: the zone its first save was
 made in (for most people, home), the same on every device. To set it yourself — useful if you live

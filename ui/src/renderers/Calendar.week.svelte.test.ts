@@ -66,3 +66,30 @@ describe('Calendar — the week as a time grid', () => {
     expect(container.querySelectorAll('.event').length).toBe(1);
   });
 });
+
+describe('Calendar — every time says its zone', () => {
+  it('puts the zone beside a block’s time, a bar’s time and above the hours', async () => {
+    const { setAppZone } = await import('../lib/appTime');
+    setAppZone('UTC');
+    try {
+      const { container } = show([
+        card('meeting', `${tue}T17:30`, `${tue}T18:30`),
+        card('trip', tue, `${wed}T10:00`),
+      ]);
+      const block = container.querySelector<HTMLElement>('.block')!;
+      expect(block.querySelector('.ev-zone')!.textContent).toBe('GMT');
+      expect(block.title).toContain('17:30–18:30 GMT (UTC)');
+      const trip = [...container.querySelectorAll('.week-head .event')].find((e) =>
+        e.textContent?.includes('trip'),
+      )!;
+      expect(trip.querySelector('.ev-zone')!.textContent).toBe('GMT');
+      expect(container.querySelector('.gutter-zone')!.textContent).toBe('GMT');
+      const month = show([card('call', null, `${tue}T11:00`)], 'month').container;
+      const bar = [...month.querySelectorAll('.event')].find((e) => e.textContent?.includes('call'))!;
+      expect(bar.querySelector('.ev-time')!.textContent).toBe('11:00');
+      expect(bar.querySelector('.ev-zone')!.textContent).toBe('GMT');
+    } finally {
+      setAppZone(null);
+    }
+  });
+});
