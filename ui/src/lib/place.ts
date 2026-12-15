@@ -126,3 +126,21 @@ export function showArrival(r: globalThis.Range) {
   css.highlights.set('fm-arrive', new H(r));
   setTimeout(() => css.highlights?.delete('fm-arrive'), 2400);
 }
+
+/** **The words a line of the note's text shows when drawn** — its Markdown taken off (a heading's
+ *  `#`, a list's marker and box, a quote's `>`, emphasis, a link's address, an image), as a quote
+ *  `findQuote` can find in the reading view: its first eight words. `null` for a line with too
+ *  little in it to be found again (blank, a rule, a lone short word). Used to keep the reader's
+ *  place when the editor closes (2026-12-15). */
+export function lineQuote(line: string): Quote | null {
+  const plain = line
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)?/, '')
+    .replace(/\*\*|__|~~|==|[*`]/g, '');
+  const words = plain.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+  if (words.length < 2 && (words[0]?.length ?? 0) < 6) return null;
+  return { start: words.slice(0, 8).join(' ') };
+}

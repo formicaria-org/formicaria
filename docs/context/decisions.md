@@ -17580,10 +17580,24 @@ too"*.
    what it stops laying out; positions are recorded while on screen and put back, for any scrolling
    box, when the window returns — only for a box that came back at its start, so a tiled layout (where
    nothing is hidden) is untouched.
+5. **Closing the editor keeps the reader's place** — the second cause of the same report. A window
+   going behind ends its editing (2026-09-11, *leaving a note puts the pen down*), and a click on a
+   note starts editing, so a reader is often in the editor. The editor scrolls itself inside a pane
+   kept at its top, so the reading view drawn when it closed opened elsewhere. Now the line in the
+   middle of what the editor showed (found by a binary search over line tops, `caretBox`) is noted
+   as it scrolls, and found again in the reading view by its words (`lineQuote` → `findQuote`, the
+   same search a link to a place uses) and put in the middle — the reverse of `openEditor`. It is
+   noted while visible because a hidden editor cannot be measured; a window hidden when its editor
+   closed shows the place on coming back. A line too bare to find again (blank, a rule) gives way to
+   the nearest line with words. In formicaria's browser on a computer a note is a tab of its own and
+   is never hidden this way, so there neither cause applies.
 
 **Checked:** `appTime.zone.test.ts` (summer time both sides, half-hour and fixed offsets, all-day),
 `Agenda.time.svelte.test.ts`, `Calendar.week.svelte.test.ts` (*every time says its zone*),
-`Timeline.edited.svelte.test.ts` (feed and compact), `keepScroll.test.ts`. jsdom lays nothing out, so
+`Timeline.edited.svelte.test.ts` (feed and compact), `keepScroll.test.ts`, `place.line.test.ts`. A
+throwaway page over the in-memory backend opened a 120-paragraph note at paragraph 80, edited, hid
+the window and showed it again, in Firefox ESR headless at 390px and desktop widths: paragraph 80 in
+the middle after; the same page on the code before the fix came back elsewhere. jsdom lays nothing out, so
 the `display: none` loss itself is simulated there, not observed. Looked at in Firefox ESR headless
 (List, Month, Week; 390px and desktop widths; light and dark) through a throwaway page of invented
 notes.

@@ -75,6 +75,8 @@
     expectArrival,
     findQuote,
     fragmentQuote,
+    lineQuote,
+    type Quote,
     parsePlace,
     showArrival,
     takeArrival,
@@ -625,6 +627,7 @@
         .then(() => {
           drawn = key;
           if (top !== undefined && scroller) scroller.scrollTop = top;
+          showPlace();
           enableReadWidgets();
           arrive();
           // Opened from Home's *To review*: in Recall. Drawn again while in Recall: covered again.
@@ -2270,8 +2273,71 @@
     // the next auto-commit recorded a frontmatter change nobody made. `saved` is the same signal
     // `flushPendingSave` already trusts.
     if (editing && !isBoard && !saved) await save();
+    if (editing) {
+      readAt = placeInEditor() ?? editorAt;
+      editorAt = null;
+    }
     editing = !editing;
   }
+
+  /// **Closing the editor keeps the reader's place** (the owner, 2026-12-15: going to a web page and
+  /// back, the note *"is not visualized where it was but it restarts from the top"*). The editor
+  /// scrolls itself inside a pane kept at its top (`openEditor`), so the reading view drawn when it
+  /// closes — by leaving the window, Escape, the title — used to open at the note's start. Now the
+  /// line in the middle of what the editor showed is found again by its words (`lineQuote`,
+  /// `findQuote`, as a link to a place is) and put in the middle of the reading view: the reverse of
+  /// `openEditor`, which centres the caret. It is noted as the editor scrolls (`editorAt`), because
+  /// leaving the window hides it before it closes, and nothing hidden can be measured.
+  let readAt: Quote | null = null;
+  let editorAt: Quote | null = null;
+  let placeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The words of the line in the middle of what the editor shows; `null` when it shows nothing
+   *  measurable (hidden, or no layout). Line tops grow with the text, so a binary search finds it. */
+  function placeInEditor(): Quote | null {
+    const ed = editorEl;
+    if (!ed || !editing) return null;
+    const b = ed.box();
+    if (!b.height) return null;
+    const text = ed.text();
+    const mid = (Math.max(b.top, 0) + Math.min(b.bottom, innerHeight)) / 2;
+    const starts = [0];
+    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const m = (lo + hi + 1) >> 1;
+      if (ed.caretBox(starts[m]).top <= mid) lo = m;
+      else hi = m - 1;
+    }
+    // The nearest line with words in it, below first: a blank line or a rule cannot be found again.
+    for (let k = 0; k < starts.length; k++)
+      for (const i of k ? [lo + k, lo - k] : [lo]) {
+        if (i < 0 || i >= starts.length) continue;
+        const q = lineQuote(text.slice(starts[i], (starts[i + 1] ?? text.length + 1) - 1));
+        if (q) return q;
+      }
+    return null;
+  }
+  function notePlace() {
+    clearTimeout(placeTimer);
+    placeTimer = setTimeout(() => {
+      const q = placeInEditor();
+      if (q) editorAt = q;
+    }, 200);
+  }
+  /** Put `readAt` in the middle of the reading view, once the view is drawn and on the screen. */
+  function showPlace() {
+    const el = content;
+    if (!readAt || editing || !el || !el.getClientRects().length) return;
+    const r = findQuote(el, readAt);
+    readAt = null;
+    r?.startContainer.parentElement?.scrollIntoView?.({ block: 'center' });
+  }
+  // A window hidden while its editor closed: the place is shown when it is in front again.
+  $effect(() => {
+    if (hidden) return;
+    untrack(() => readAt && requestAnimationFrame(showPlace));
+  });
 
   // **Leaving a note puts the pen down** (2026-09-11). There is no Done button: editing ends when you
   // tap the title, press Escape or Ctrl+S — or leave the note. Closing its window unmounts it; the
@@ -2430,6 +2496,7 @@
     editorEl.select(at);
     editorEl.centre(at);
     settlingUntil = performance.now() + SETTLE_MS;
+    notePlace();
   }
 
   /// How long after opening the editor a keyboard change still re-centres the caret. Long enough
@@ -2604,6 +2671,7 @@
     }
   }
   onDestroy(() => clearTimeout(copyUndoTimer));
+  onDestroy(() => clearTimeout(placeTimer));
 
   // ---- Editor: caret insert, drag-drop ingest, and the slash-menu ----
   async function insertAtCaret(text: string) {
@@ -3200,6 +3268,7 @@
   class:solo
   class:board-full={boardFull}
   bind:this={paneEl}
+  onscrollcapture={() => editing && notePlace()}
   style:--read-max={readMax}
   style:--pane-w={paneW ? `${paneW}px` : null}
 >
