@@ -14,7 +14,9 @@ describe('lineQuote', () => {
     expect(lineQuote('> Quoted, with `code` and ==marks==')).toEqual({
       start: 'Quoted, with code and marks',
     });
-    expect(lineQuote('one two three four five six seven eight nine ten')!.start.split(' ')).toHaveLength(8);
+    expect(
+      lineQuote('one two three four five six seven eight nine ten')!.start.split(' '),
+    ).toHaveLength(8);
   });
 
   it('gives nothing for a line too bare to be found again', () => {

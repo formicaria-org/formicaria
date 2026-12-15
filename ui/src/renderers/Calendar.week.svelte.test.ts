@@ -85,7 +85,9 @@ describe('Calendar — every time says its zone', () => {
       expect(trip.querySelector('.ev-zone')!.textContent).toBe('GMT');
       expect(container.querySelector('.gutter-zone')!.textContent).toBe('GMT');
       const month = show([card('call', null, `${tue}T11:00`)], 'month').container;
-      const bar = [...month.querySelectorAll('.event')].find((e) => e.textContent?.includes('call'))!;
+      const bar = [...month.querySelectorAll('.event')].find((e) =>
+        e.textContent?.includes('call'),
+      )!;
       expect(bar.querySelector('.ev-time')!.textContent).toBe('11:00');
       expect(bar.querySelector('.ev-zone')!.textContent).toBe('GMT');
     } finally {

@@ -17605,3 +17605,17 @@ notes.
 **Four questions.** `#ui`, `#data`. Item 1 contradicts *minimally* (bannered above); the rest is
 permitted. Nothing new ships: no dependency, no file in the archive.
 
+## 2026-12-15 (later) — `phone-media-check` waits up to two minutes for a PDF's hand-off `#toolchain`
+
+**Found** during the 0.64.7 release: *a PDF is handed to the phone's PDF app* failed twice, with the
+app unchanged since it passed (0.64.6). The app fetches the whole PDF before the chooser opens, and
+arXiv served the 5.8 MB paper slowly that day (over 30 s to the computer alone); the check gave up at
+40 s. With 120 s it passed, the hand-off taking **61 s**.
+
+**Decided.** The wait is 120 s, and the check prints how long the hand-off took, so a slow network
+reads as a slow number rather than a failure, and a real break (no chooser at all) still fails. What
+the person sees in those seconds — nothing — is filed in `known-issues.md`.
+
+**Four questions.** `#toolchain`. Extends the release gate's tolerance for a slow site, not what it
+proves: the chooser must still open. Nothing new ships. **Permitted.**
+

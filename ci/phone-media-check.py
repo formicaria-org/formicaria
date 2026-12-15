@@ -1675,7 +1675,11 @@ def main() -> None:
             adb("logcat", "-c", check_rc=False)
             say(f"opening a PDF: {cdp.evaluate(OPEN_JS % json.dumps('https://arxiv.org/pdf/2401.00001'))}")
             chooser = ""
-            for _ in range(40):
+            # **Up to two minutes** (2026-12-15): the app fetches the whole PDF before Android's
+            # chooser opens (`openPdf`), and this paper (5.8 MB) took arXiv over 30 s to serve to the
+            # computer alone, so 40 s failed twice on a slow day with nothing wrong in the app.
+            started = time.time()
+            for _ in range(120):
                 time.sleep(1)
                 # Any sign the PDF reached a viewer: Android's chooser, a PDF app's window, or our
                 # file's content link handed over.
@@ -1685,6 +1689,7 @@ def main() -> None:
                     "fileprovider/vault/web-pdf"))), "")
                 if chooser:
                     break
+            say(f"PDF hand-off after {round(time.time() - started)} s")
             check("a PDF is handed to the phone's PDF app (Android's chooser opens)", bool(chooser),
                   chooser[:200] or f"no chooser in the log; pages: {[(u[:80], t[:60]) for u, t, _ in pages_text()]}; "
                   f"focus: {adb('shell', 'dumpsys', 'window', check_rc=False, timeout=60).count('ChooserActivity')}")

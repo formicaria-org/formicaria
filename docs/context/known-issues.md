@@ -4,6 +4,15 @@ Honest status of rough edges, deferred work, and things that will bite you.
 Keep this current: when you fix something, delete its entry; when you hit a new
 trap, add one. Newest concerns first within each section.
 
+## A PDF on the phone: nothing shows while it downloads (2026-12-15)
+
+A tapped PDF is fetched whole before Android's chooser opens (`MainActivity.kt` `openPdf`), and
+nothing on screen says so. On a slow day an arXiv paper of 5.8 MB took **61 s** in the emulator
+(over 30 s to the computer alone), during which the page looks dead. `phone-media-check` waited 40 s
+and failed twice on that; it now waits up to 120 s and prints how long the hand-off took
+(`decisions.md` 2026-12-15, later). Not fixed: a progress line (or handing the address to the PDF
+app at once) is the change to make.
+
 ## Highlights: limits (2026-11-29)
 
 - **A PDF's highlight is not drawn inside the PDF.** It is a line in the PDF's note; following its

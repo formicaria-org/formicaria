@@ -210,6 +210,9 @@ export function stampOffset(raw: string | null | undefined): string {
 }
 
 /** The zone of the time a note shows: its due time's, else its start's. '' when neither is timed. */
-export function timeZoneOf(start: string | null | undefined, due: string | null | undefined): string {
+export function timeZoneOf(
+  start: string | null | undefined,
+  due: string | null | undefined,
+): string {
   return stampOffset(due) || stampOffset(start);
 }
