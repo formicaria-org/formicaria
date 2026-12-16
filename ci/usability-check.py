@@ -2403,7 +2403,8 @@ const b = document.getElementById('formicaria-beside');
 return { at: t.linkedBrowser.currentURI.spec, tabs: gb.tabs.length,
          split: sv ? sv.tabs.map((x) => x.linkedBrowser.currentURI.spec) : null,
          shown: gb.tabs.filter((x) => x.linkedBrowser.docShellIsActive).length,
-         pressed: !!b && b.hasAttribute('checked'), button: !!b && b.checkVisibility() };
+         pressed: !!b && b.hasAttribute('checked'), button: !!b && b.checkVisibility(),
+         addressRow: document.getElementById('nav-bar').getBoundingClientRect().height > 0 };
 """
 
 
@@ -2503,6 +2504,10 @@ def note_beside_a_page(ff: Path, work: Path) -> None:
         check(who, "a note found in the side opens there, beside the page",
               f"/f/note/{listed}" in s.get("at", "") and s.get("split") is not None and s["split"][0] == paper, str(s))
         tabs_before = s.get("tabs")
+        # The note's side in front, the page beside it: Firefox has one address row for both halves,
+        # and the page keeps it (the owner, 2026-12-16: it went while the note side was clicked).
+        check(who, "with the note's side in front, the page beside it keeps the address row",
+              s.get("addressRow") is True and "/f/note/" in s.get("at", ""), str(s))
         # A picture of it, for a person to look at (the whole window: both halves), once drawn.
         time.sleep(2)
         m.cmd("Marionette:SetContext", {"value": "chrome"})

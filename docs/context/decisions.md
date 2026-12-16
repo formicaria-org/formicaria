@@ -17619,3 +17619,25 @@ the person sees in those seconds — nothing — is filed in `known-issues.md`.
 **Four questions.** `#toolchain`. Extends the release gate's tolerance for a slow site, not what it
 proves: the chooser must still open. Nothing new ships. **Permitted.**
 
+
+## 2026-12-16 — The address row stays while a web page is on screen, in a split too `#ui`
+
+**The owner:** *"if I click on the note side the webpage on the left size does not have anymore its url
+bar"* — it came back only when the page was clicked again.
+
+**Found.** *One row on formicaria's own tabs* (2026-11-17) hid the address row by the **tab in front**
+alone. In Firefox's split view one address row serves both halves, so with ◫'s note in front the web
+page beside it lost its address bar.
+
+**Decided.** The row goes only when **every half shown** is formicaria's (`formicaria.cfg`, `mark`):
+a note beside a web page keeps it, two of formicaria's pages side by side still have the tab row only.
+It is worked out again when a split is made, separated or changed (Firefox's `SplitViewCreated`,
+`SplitViewRemoved`, `SplitViewTabChange`, `TabSplitViewActivate`/`Deactivate`) and when either half
+shown goes to a new address.
+
+**Checked.** `usability-check`'s *someone reading a paper with a note beside it* now also asks, with the
+note's side in front: *the page beside it keeps the address row*. On the kit before the fix it failed
+(`addressRow: False`); with it, 17 of 17 passed.
+
+**Four questions.** `#ui`. Corrects 2026-12-07 (evening) against 2026-11-17's rule, whose intent (the
+address row is for web pages) it keeps. Nothing new ships. **Permitted.**
