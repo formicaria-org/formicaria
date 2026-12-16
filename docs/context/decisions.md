@@ -17641,3 +17641,19 @@ note's side in front: *the page beside it keeps the address row*. On the kit bef
 
 **Four questions.** `#ui`. Corrects 2026-12-07 (evening) against 2026-11-17's rule, whose intent (the
 address row is for web pages) it keeps. Nothing new ships. **Permitted.**
+
+## 2026-12-16 (later) — vite 8.4.4, for a critical advisory against its development server `#toolchain`
+
+**Found** during the 0.64.8 release: `pixi run ci`'s `audit` (`pnpm -C ui audit`) failed on
+GHSA-p4f5-76q4-ffq7, critical — vite `>=8.0.0 <8.1.7`: a development server exposed to the network
+permits remote code execution. formicaria ships vite's *output* (the UI bundle), never its server, so
+no release was exposed; the gate is right to stop all the same.
+
+**Decided.** `ui/package.json` asks for `^8.4.4` (was `^8.1.6`): pnpm resolved the patched range to
+the newest 8.x. No other dependency moved by hand.
+
+**Checked.** Both audits clean; `pixi run ci` green; the UI built and *someone reading a paper with a
+note beside it* walked again in formicaria's browser on the new bundle.
+
+**Four questions.** `#toolchain`. An existing development dependency, a minor version up; nothing new
+in the archive. **Permitted.**
