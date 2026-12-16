@@ -53,6 +53,34 @@ case "$(uname -s)-$(uname -m)" in
     *) die "no formicaria is published for $(uname -s) $(uname -m), so there is nothing to test here." ;;
 esac
 
+# **Every tool, asked for before anything starts** (2026-12-16): GitHub's Windows machines stopped
+# having `unzip` without saying so, and the v0.64.7 run died with "command not found" (exit 127)
+# halfway, which read like a failed update. A missing tool is now named up front, and the archive
+# is unpacked by whatever this system has.
+for t in curl sed grep sort head tr mktemp cmp cp mkdir; do
+    command -v "$t" >/dev/null 2>&1 || die "needs '$t' on PATH."
+done
+# The Windows archive is a .zip. `unzip` if there is one; otherwise Windows' own tar.exe (bsdtar,
+# in every Windows since 10 1803, which reads zip, unlike Git Bash's GNU tar), then PowerShell.
+win_tar=""
+if [ "$archive" = zip ] && ! command -v unzip >/dev/null 2>&1; then
+    command -v cygpath >/dev/null 2>&1 || die "needs 'unzip' on PATH to unpack the .zip."
+    win_tar="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/tar.exe"
+    [ -x "$win_tar" ] || win_tar=""
+    [ -n "$win_tar" ] || command -v powershell >/dev/null 2>&1 \
+        || die "found nothing to unpack a .zip with: no unzip, no Windows tar.exe, no PowerShell."
+fi
+unpack_zip() { # <zip> <folder>
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -q "$1" -d "$2"
+    elif [ -n "$win_tar" ]; then
+        "$win_tar" -xf "$(cygpath -w "$1")" -C "$(cygpath -w "$2")"
+    else
+        powershell -NoProfile -NonInteractive -Command \
+            "Expand-Archive -LiteralPath '$(cygpath -w "$1")' -DestinationPath '$(cygpath -w "$2")'"
+    fi
+}
+
 # The newest release is whatever the download page redirects to: the same address the app shows.
 newest=$(curl -sI -m 30 "https://github.com/$repo/releases/latest" | tr -d '\r' | sed -n 's|^[Ll]ocation: .*/tag/||p')
 [ -n "$newest" ] || die "could not ask GitHub which release is newest."
@@ -117,7 +145,7 @@ curl -fsSL -m 600 -o "$work/app.$archive" "https://github.com/$repo/releases/dow
     || die "could not download $name.$archive."
 mkdir "$work/unpack"
 case "$archive" in
-    zip) unzip -q "$work/app.zip" -d "$work/unpack" ;;
+    zip) unpack_zip "$work/app.zip" "$work/unpack" || die "could not unpack $name.zip." ;;
     *) tar -xzf "$work/app.tar.gz" -C "$work/unpack" ;;
 esac
 app="$work/unpack/$name"
