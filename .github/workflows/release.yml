@@ -106,7 +106,7 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -132,7 +132,7 @@ jobs:
     steps:
       # Checked out for two small shell scripts and the list of trusted keys. Nothing is built.
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: release-manifest
           path: manifest
@@ -273,7 +273,7 @@ jobs:
             fi
             echo 'RELEASE_NOTES_EOF'
           } >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
