@@ -28,4 +28,7 @@ window.addEventListener('message', (e: MessageEvent) => {
   if (d?.formicaria_reply) port.postMessage(d.formicaria_reply);
   else if (typeof d?.formicaria_up?.up === 'string') port.postMessage(d.formicaria_up);
 });
+// A page open before this add-on was (a browser just started) has already said which note it holds, to
+// nobody: asked to say it again.
+window.postMessage({ formicaria_bridge: { type: 'again' } }, location.origin);
 export {};

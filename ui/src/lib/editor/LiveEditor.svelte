@@ -205,6 +205,8 @@
     const at = view.coordsAtPos(Math.min(pos, view.state.doc.length));
     return at ? { top: at.top, left: at.left, lineHeight: at.bottom - at.top } : zeros;
   };
+  export const lineAt: EditorHandle['lineAt'] = (y) =>
+    view ? view.lineBlockAtHeight(y - view.documentTop).from : 0;
   export const centre: EditorHandle['centre'] = (pos) => {
     if (!view) return;
     const at = Math.min(pos, view.state.doc.length);

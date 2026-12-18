@@ -454,3 +454,64 @@ it('a step between views never shows a wait: the page goes from one view straigh
   watch.disconnect();
   expect(waits, 'a wait was on screen between the two views').toEqual([]);
 });
+
+it('in the panel beside the pages, a note takes its place, never a pane beside (2026-12-18)', async () => {
+  sessionStorage.setItem('fm-side', '1');
+  try {
+    history.replaceState(null, '', '/f/home');
+    render(Shell);
+    const rail = await screen.findByRole('navigation', { name: 'formicaria' });
+    await fireEvent.click(within(rail).getByRole('button', { name: /New/ }));
+    const menu = await screen.findByRole('menu').catch(() => null);
+    const note = menu && within(menu).queryAllByRole('menuitem')[0];
+    if (note) await fireEvent.click(note);
+    await vi.waitFor(() => expect(location.pathname).toMatch(/^\/f\/note\//));
+    expect(screen.queryByRole('complementary', { name: 'the note beside' })).toBeNull();
+  } finally {
+    sessionStorage.clear();
+  }
+});
+
+it('the note beside a page is sized by its edge, and the width is kept on this device', async () => {
+  const [made] = (await mock.handle('create_notes', {
+    vault: 'demo',
+    notes: [{ title: 'Sized', body: 'Words beside.', props: {} }],
+  })) as { id: string }[];
+  const kept = new Map([['fm-item-width', '500']]);
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+  });
+  sessionStorage.setItem('fm-item', JSON.stringify({ path: '/f/home', id: made.id }));
+  history.replaceState(null, '', '/f/home');
+  render(Shell);
+  const edge = await screen.findByRole('separator', { name: 'width of the note beside' });
+  const aside = screen.getByRole('complementary', { name: 'the note beside' });
+  expect(aside.style.flexBasis).toBe('500px');
+  await fireEvent.keyDown(edge, { key: 'ArrowLeft' });
+  expect(aside.style.flexBasis).toBe('524px');
+  expect(kept.get('fm-item-width')).toBe('524');
+  await fireEvent.dblClick(edge);
+  expect(aside.style.flexBasis).toBe('');
+  expect(kept.has('fm-item-width')).toBe(false);
+  sessionStorage.clear();
+});
+
+it('a recipe’s note leads to its ingredients and servings in Food', async () => {
+  const [made] = (await mock.handle('create_notes', {
+    vault: 'demo',
+    notes: [
+      {
+        title: 'Bean stew',
+        body: 'Stir.',
+        tags: ['recipe'],
+        props: { recipe: 'stew1', servings: 4 },
+      },
+    ],
+  })) as { id: string }[];
+  history.replaceState(null, '', `/f/note/${made.id}`);
+  render(Shell);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Ingredients and servings' }));
+  await vi.waitFor(() => expect(location.pathname).toBe('/f/group/Food'));
+});

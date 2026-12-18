@@ -77,6 +77,8 @@
   import type { Section, SectionView } from '../lib/types';
   import SelectionBring from '../lib/SelectionBring.svelte';
   import { noteShown, lastNote } from '../lib/lastNote';
+  import { inSide } from '../lib/side';
+  import { up } from '../lib/web/bridge.svelte';
   import FindNotes from './FindNotes.svelte';
   import { refreshVaults } from '../lib/vaults.svelte';
   import UndoDelete from './UndoDelete.svelte';
@@ -90,12 +92,15 @@
     go = (url: string) => location.assign(url),
     path = location.pathname,
     onitem,
+    onopenrecipe,
   }: {
     go?: (url: string) => void;
     /** The address this page draws (the shell passes it; on its own, the page's own). */
     path?: string;
     /** Open a note beside the page (the shell); without it, in a tab of its own. */
     onitem?: (id: string) => void;
+    /** A recipe's note: its ingredients and servings, in Food (the shell). */
+    onopenrecipe?: (word: string) => void;
   } = $props();
   /// **Inside the shell**, the work that must outlive a move between places (the backup loop, the
   /// reminders, the manual, the undo toast) is the shell's; on its own, the page does it.
@@ -237,6 +242,27 @@
           ? sectionLabel(route.name)
           : (here?.label ?? pane.viewName ?? pane.kind));
     document.title = `${name} — formicaria`;
+  });
+  /** **The panel's note is where *Bring in* goes while the panel is on screen** (`decisions.md`
+   *  2026-12-18): the page says which note it holds, and that it is away when hidden. */
+  const side = inSide();
+  function sayFront() {
+    if (!side || route.kind !== 'note') return;
+    if (document.visibilityState === 'hidden') up({ up: 'away' });
+    else up({ up: 'front', id: route.id, title: pane.noteTitle || 'Untitled' });
+  }
+  onMount(() => {
+    if (!side) return;
+    const again = (e: MessageEvent) => {
+      const d = e.data as { formicaria_bridge?: { type?: unknown } } | null;
+      if (e.source === window && d?.formicaria_bridge?.type === 'again') sayFront();
+    };
+    document.addEventListener('visibilitychange', sayFront);
+    window.addEventListener('message', again);
+    return () => {
+      document.removeEventListener('visibilitychange', sayFront);
+      window.removeEventListener('message', again);
+    };
   });
   /** *Recently deleted*, from the feature chooser (`DeletedPanel`, `decisions.md` 2026-10-09). */
   let deletedOpen = $state(false);
@@ -589,6 +615,7 @@
           onmove={(g, id, v) => void move(g, id, v)}
           onstatus={(id, v) => void move('status', id, v ?? '')}
           onnavigate={openNote}
+          {onopenrecipe}
           onsaved={saved}
           onchange={(patch) => {
             // Only a real change: a new object for the same pane would draw it again, and again.
@@ -597,7 +624,10 @@
           }}
           ontitle={(t) => {
             if (t !== pane.noteTitle) pane = { ...pane, noteTitle: t };
-            if (route.kind === 'note') noteShown(route.id, t || 'Untitled');
+            if (route.kind === 'note') {
+              noteShown(route.id, t || 'Untitled');
+              sayFront();
+            }
           }}
           onreorder={() => {}}
           onresize={() => {}}

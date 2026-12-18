@@ -24,6 +24,10 @@
   import * as ipc from '../lib/ipc';
   import type { Section } from '../lib/types';
   import { asksAddress, openFind } from '../lib/features';
+  import { inSide } from '../lib/side';
+  import { askToOpen } from '../lib/trackers.svelte';
+  import { changesArrived } from '../lib/keepLevel.svelte';
+  import { keepItem, keepPlace, keptItem } from '../lib/keepPlace';
 
   let path = $state(location.pathname);
   /** **The page on screen, and the one coming** (2026-12-01; the owner: a step between views showed
@@ -32,8 +36,12 @@
    *  reads have come back (`ipc.whenSettled`), at most half a second later — then, if it is still
    *  waiting, it shows its own wait. One page object each, kept by `n`, so the one prepared is the
    *  one shown. */
-  type Layer = { n: number; path: string };
-  let layers = $state<Layer[]>([{ n: 0, path: location.pathname }]);
+  type Layer = { n: number; path: string; back: boolean };
+  /** **Loaded again, stepped back to, or a note: where it was left** (`lib/keepPlace.ts`). A page
+   *  chosen anew opens at its start. */
+  let back = true;
+  const returns = (p: string) => back || p.startsWith('/f/note/');
+  let layers = $state<Layer[]>([{ n: 0, path: location.pathname, back: true }]);
   let made = 0;
   async function arrive(p: string) {
     const here = layers[0];
@@ -41,7 +49,7 @@
       layers = [here];
       return;
     }
-    const next = { n: ++made, path: p };
+    const next = { n: ++made, path: p, back: returns(p) };
     layers = [here, next];
     await tick();
     await ipc.whenSettled(500);
@@ -52,8 +60,12 @@
     untrack(() => void arrive(p));
   });
   /** A note open beside the page (a wide screen), or none. */
-  let item = $state<PaneT | null>(null);
+  const beside = keptItem(location.pathname);
+  let item = $state<PaneT | null>(beside ? newPane('note', { noteId: beside }) : null);
+  $effect(() => keepItem(path, item?.noteId ?? null));
   let wide = $state(true);
+  /** The panel beside the web's tabs (`lib/side.ts`): one thing at a time, however wide it is. */
+  const side = inSide();
   /// The backup loop's word on vaults not leaving this device (for the rail's sync area).
   let unsent = $state('');
   let backupNote = $state('');
@@ -81,6 +93,7 @@
       return;
     }
     if (url.startsWith('/f/') && url !== location.pathname) {
+      back = false;
       history.pushState(null, '', url);
       path = location.pathname;
       item = null;
@@ -91,6 +104,53 @@
   /** No movement when the system asks for reduced motion. */
   const reduced = () =>
     typeof matchMedia !== 'undefined' && !!matchMedia('(prefers-reduced-motion: reduce)')?.matches;
+  /** **The note beside is as wide as you make it** (2026-12-18; the older frame's windows could be sized,
+   *  and this one, since 0.61.0, could not): drag its edge, or the arrow keys on it; double-click gives
+   *  the first width back. Kept on this device. The style sheet holds it within the window. */
+  const WIDTH = 'fm-item-width';
+  const NARROWEST = 320;
+  let itemWidth = $state(keptWidth());
+  let asideEl = $state<HTMLElement | undefined>(undefined);
+  function keptWidth(): number | null {
+    try {
+      return Number(localStorage.getItem(WIDTH)) || null;
+    } catch {
+      return null;
+    }
+  }
+  function keepWidth(w: number | null) {
+    itemWidth = w;
+    try {
+      if (w) localStorage.setItem(WIDTH, String(w));
+      else localStorage.removeItem(WIDTH);
+    } catch {
+      /* this device keeps no choice: sized for now */
+    }
+  }
+  function dragEdge(e: PointerEvent) {
+    const edge = e.currentTarget as HTMLElement;
+    const right = asideEl?.getBoundingClientRect().right;
+    if (e.button || right === undefined) return;
+    e.preventDefault();
+    edge.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) =>
+      (itemWidth = Math.round(Math.max(NARROWEST, right - m.clientX)));
+    const end = () => {
+      edge.removeEventListener('pointermove', move);
+      edge.removeEventListener('lostpointercapture', end);
+      // What it came to within the window, so the next drag starts from what is seen.
+      if (itemWidth) keepWidth(Math.round(asideEl?.getBoundingClientRect().width || itemWidth));
+    };
+    edge.addEventListener('pointermove', move);
+    edge.addEventListener('lostpointercapture', end);
+  }
+  function keyEdge(e: KeyboardEvent) {
+    const by = { ArrowLeft: 24, ArrowRight: -24 }[e.key];
+    if (!by) return;
+    e.preventDefault();
+    const now = asideEl?.getBoundingClientRect().width || itemWidth || NARROWEST;
+    keepWidth(Math.round(Math.max(NARROWEST, now + by)));
+  }
   /** **Closing the note beside slides it away**, then it is gone; at once when motion is to be
    *  reduced (2026-11-23, *a seamless transition*). */
   let closing = $state(false);
@@ -115,6 +175,17 @@
     if (wide) item = newPane('note', { noteId: id });
     else go(`/f/note/${id}`);
   }
+  /** **A recipe's note leads to its counts in Food** (2026-10-18; the older frame's, lost with it on
+   *  the computer until 2026-12-18): the food view opens its sheet on that recipe. */
+  async function recipeInFood(word: string) {
+    const views = await ipc.listViews().catch(() => []);
+    if (!views.some((v) => v.group === 'Food')) {
+      backupNote = 'The food views are switched off on this device — Settings, Food & reminders.';
+      return;
+    }
+    askToOpen(`recipe/${word}`);
+    go('/f/group/Food');
+  }
   async function newIn(s: Section) {
     if (asksAddress(s)) return openFind();
     const props = (s.new?.props ?? {}) as Record<string, string | number>;
@@ -132,11 +203,12 @@
       // A menu's or the editor's own entry taken back is not a move: the page, and the note beside
       // it, stay. Only a step to another address is.
       if (location.pathname === path) return;
+      back = true;
       path = location.pathname;
       item = null;
     };
     const mq = matchMedia('(min-width: 1100px)');
-    const size = () => (wide = mq.matches);
+    const size = () => (wide = mq.matches && !side);
     size();
     mq.addEventListener('change', size);
     addEventListener('popstate', pop);
@@ -172,6 +244,26 @@
       if (p?.md) bringing = [...(bringing ?? []), p];
     };
     addEventListener('fm-bring-to-room', bring);
+    // **A note open here takes what was written into it elsewhere** (2026-12-18): another tab, the panel,
+    // Bring in, the assistant. Only a sync said so before, so an open note kept its old text, and the
+    // first word typed after was refused as someone else's edit. A note's own saves change nothing
+    // here (its version is already the one on disk). A tab behind asks once, when it is shown.
+    let stale = false;
+    let soon: ReturnType<typeof setTimeout> | undefined;
+    const taken = () => {
+      if (document.visibilityState === 'hidden') return void (stale = true);
+      stale = false;
+      clearTimeout(soon);
+      soon = setTimeout(changesArrived, 300);
+    };
+    const stopTaking = ipc.listenChanges(taken);
+    const shown = () => {
+      if (stale && document.visibilityState === 'visible') {
+        stale = false;
+        changesArrived();
+      }
+    };
+    document.addEventListener('visibilitychange', shown);
     // **The backup loop and the program's reminders, once for the whole tab** (`backupLoop.ts`).
     const stopBackup = backUpInOneTab({
       onUnsent: (u) => (unsent = unsentLabel(u)),
@@ -186,6 +278,9 @@
     });
     return () => {
       stopBackup();
+      stopTaking();
+      clearTimeout(soon);
+      document.removeEventListener('visibilitychange', shown);
       removeEventListener('fm-bring-to-room', bring);
       removeEventListener('keydown', redo);
       removeEventListener('popstate', pop);
@@ -194,7 +289,7 @@
   });
 </script>
 
-<div class="shell" class:with-item={!!item}>
+<div class="shell" class:with-item={!!item} class:side>
   <Rail {path} {go} onnew={(s) => void newIn(s)} onopen={openItem} {unsent} />
   <UndoDelete />
   <ReminderBanner />
@@ -217,8 +312,8 @@
   {/if}
   <main class="page">
     {#each layers as l, i (l.n)}
-      <div class="layer" class:coming={i > 0}>
-        <Feature path={l.path} {go} onitem={openItem} />
+      <div class="layer" class:coming={i > 0} use:keepPlace={{ key: l.path, back: l.back }}>
+        <Feature path={l.path} {go} onitem={openItem} onopenrecipe={recipeInFood} />
       </div>
     {/each}
   </main>
@@ -226,8 +321,24 @@
        parity list: it was the older frame's only). -->
   <div class="player"><PlayerBar onopen={openItem} /></div>
   {#if item}
+    <!-- A separator that can be moved is a control (ARIA's window splitter). -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div
+      class="item-edge"
+      role="separator"
+      tabindex="0"
+      aria-orientation="vertical"
+      aria-label="width of the note beside"
+      aria-valuenow={itemWidth ?? undefined}
+      title="Drag to size the note; double-click for its first width"
+      onpointerdown={dragEdge}
+      onkeydown={keyEdge}
+      ondblclick={() => keepWidth(null)}
+    ></div>
     <aside
       class="item"
+      bind:this={asideEl}
+      style:flex-basis={itemWidth ? `${itemWidth}px` : null}
       aria-label="the note beside"
       class:closing
       onanimationend={(e) =>
@@ -250,30 +361,35 @@
           onclick={closeItem}>✕</button
         >
       </div>
-      <Pane
-        pane={item}
-        index={1}
-        cols={1}
-        feed={undefined}
-        statuses={[]}
-        shown={() => true}
-        focused={true}
-        startEditing={false}
-        vaults={[]}
-        onopen={openItem}
-        onresolve={async () => {}}
-        onmove={() => {}}
-        onstatus={() => {}}
-        onnavigate={openItem}
-        onsaved={() => {}}
-        onchange={(patch) => item && (item = { ...item, ...patch })}
-        ontitle={() => {}}
-        onreorder={() => {}}
-        onresize={() => {}}
-        onclose={() => (item = null)}
-        onfocus={() => {}}
-        headed={false}
-      />
+      {#key item.noteId}
+        <div class="item-page" use:keepPlace={{ key: `beside ${item.noteId}`, back: true }}>
+          <Pane
+            pane={item}
+            index={1}
+            cols={1}
+            feed={undefined}
+            statuses={[]}
+            shown={() => true}
+            focused={true}
+            startEditing={false}
+            vaults={[]}
+            onopen={openItem}
+            onresolve={async () => {}}
+            onmove={() => {}}
+            onstatus={() => {}}
+            onnavigate={openItem}
+            onopenrecipe={recipeInFood}
+            onsaved={() => {}}
+            onchange={(patch) => item && (item = { ...item, ...patch })}
+            ontitle={() => {}}
+            onreorder={() => {}}
+            onresize={() => {}}
+            onclose={() => (item = null)}
+            onfocus={() => {}}
+            headed={false}
+          />
+        </div>
+      {/key}
     </aside>
   {/if}
 </div>
@@ -290,8 +406,15 @@
     overflow: auto;
     position: relative;
   }
-  .layer {
+  .layer,
+  .item-page {
     display: contents;
+  }
+  /* **The panel beside the pages holds the note and nothing else** (2026-12-18): no rail, even below
+     the page where it is wide, and no ✕ of the note's beside the panel's own. */
+  .shell.side > :global(.rail),
+  .shell.side :global(.close-note) {
+    display: none;
   }
   /* The page coming: drawn and laid out, unseen, untouchable by the pointer, under the one shown. */
   .layer.coming {
@@ -325,9 +448,43 @@
   .player :global(*) {
     pointer-events: auto;
   }
+  .item-edge {
+    position: relative;
+    z-index: 5;
+    flex: 0 0 1px;
+    background: var(--border);
+    cursor: col-resize;
+    touch-action: none;
+  }
+  /* Wide enough to take hold of, and a mark to see it by. */
+  .item-edge::before {
+    content: '';
+    position: absolute;
+    inset: 0 -5px;
+  }
+  .item-edge::after {
+    content: '';
+    position: absolute;
+    top: calc(50% - 1rem);
+    left: -2px;
+    width: 5px;
+    height: 2rem;
+    border-radius: 3px;
+    background: var(--text-muted);
+  }
+  .item-edge:hover,
+  .item-edge:focus-visible,
+  .item-edge:active {
+    background: var(--accent);
+    outline: none;
+  }
+  .item-edge:is(:hover, :focus-visible, :active)::after {
+    background: var(--accent);
+  }
   .item {
     flex: 0 0 min(40rem, 42vw);
-    border-left: 1px solid var(--border);
+    /* Never so wide that the page beside it is gone (the rail's width, and 20rem of the page). */
+    max-width: max(20rem, calc(100vw - 34.5rem));
     background: var(--surface);
     overflow: auto;
     display: flex;

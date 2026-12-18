@@ -165,6 +165,60 @@ def measure(firefox: Path, profile: Path, report: Path, urls: list[str], extra_e
     return data
 
 
+def settled_kb(firefox: Path, least: int = 15, most: int = 60) -> int:
+    """The browser's memory once it holds still (within 1.5 MB for five seconds), not at a fixed moment."""
+    time.sleep(least)
+    last, still = pss_kb(firefox), 0
+    for _ in range(most - least):
+        time.sleep(1)
+        now = pss_kb(firefox)
+        still = still + 1 if abs(now - last) < 1500 else 0
+        last = now
+        if still >= 5:
+            break
+    return last
+
+
+def tab_cost(firefox: Path, profile: Path, urls: list[str], rounds: int = 3, prefs: str = "") -> tuple[float, list, list]:
+    """MB per extra tab: `urls[:1]` against all of `urls`, in turn, medians of `rounds`.
+
+    **On a profile that has started before** (2026-12-18). A first start is still fetching and installing
+    the privacy extensions; that moved the same single tab between 530 and 579 MB, and one page set read
+    anything from 9.5 to 27 MB a tab. A person's browser is that new once."""
+    shutil.rmtree(profile, ignore_errors=True)
+    profile.mkdir(parents=True)
+    # Stopped within half a minute a few times over, Firefox takes it for crashing and opens its recovery
+    # page instead of these (seen: 200 MB for nine tabs). That count is off here.
+    (profile / "user.js").write_text('user_pref("toolkit.startup.max_resumed_crashes", -1);\n' + prefs)
+
+    def start(pages: list[str]) -> None:
+        (profile / "sessionstore.jsonlz4").unlink(missing_ok=True)  # `pages` only, not the last session
+        shutil.rmtree(profile / "sessionstore-backups", ignore_errors=True)
+        subprocess.Popen([str(firefox / "firefox"), "--headless", "--no-remote", "--name", "formicaria-check",
+                          "--profile", str(profile), *pages], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def end() -> None:
+        stop(firefox)
+        for _ in range(30):
+            if not procs_under(firefox):
+                return
+            time.sleep(1)
+
+    start(urls[:1])
+    settled_kb(firefox, least=45, most=90)
+    end()
+    one, many = [], []
+    for _ in range(rounds):
+        for pages, into in ((urls[:1], one), (urls, many)):
+            start(pages)
+            into.append(settled_kb(firefox) / 1024)
+            end()
+    med = lambda xs: sorted(xs)[len(xs) // 2]
+    if min(one + many) < 0.75 * med(one):
+        fail(f"a run did not open its pages, so nothing was measured: one {one}, {len(urls)} {many}")
+    return (med(many) - med(one)) / (len(urls) - 1), one, many
+
+
 class Marionette:
     """A minimal client for Firefox's remote protocol (length-prefixed JSON on port 2828)."""
 
@@ -588,6 +642,14 @@ const done = arguments[arguments.length - 1];
     return Math.round(best * 100) / 100;
   };
   const icon = (win, id) => win.document.getElementById(id)?.querySelector('.toolbarbutton-icon');
+  const panelButtons = async (win) => {
+    win.formicariaBeside();
+    await new Promise((r) => setTimeout(r, 1200));
+    const all = [];
+    for (const id of ['find', 'side', 'close']) all.push(await measure(win, icon(win, `formicaria-panel-${id}`)));
+    win.formicariaBeside();
+    return all.some((x) => x == null) ? null : Math.min(...all);
+  };
   const out = {};
   for (const [name, id] of [['system', 'default-theme@mozilla.org'], ['light', 'firefox-compact-light@mozilla.org'],
                             ['dark', 'firefox-compact-dark@mozilla.org'], ['alpenglow', 'firefox-alpenglow@mozilla.org']]) {
@@ -605,6 +667,8 @@ const done = arguments[arguments.length - 1];
     const said = window.document.getElementById('formicaria-fire-said');
     o.panel = said ? await measure(window, said) : null;
     window.document.getElementById('formicaria-fire-panel')?.hidePopup();
+    // The panel beside the pages (2026-12-18): the faintest of its buttons.
+    o.panelButtons = await panelButtons(window);
     out[name] = o;
   }
   // A private window (its own dark look), in the system theme.
@@ -614,7 +678,8 @@ const done = arguments[arguments.length - 1];
   await new Promise((r) => setTimeout(r, 2500));
   out.private = { fire: await measure(pw, icon(pw, 'formicaria-fire')), beside: await measure(pw, icon(pw, 'formicaria-beside')),
                   settings: await measure(pw, icon(pw, 'formicaria-settings')),
-                  ant: await measure(pw, icon(pw, 'browser_formicaria-org_github_io-browser-action')) };
+                  ant: await measure(pw, icon(pw, 'browser_formicaria-org_github_io-browser-action')),
+                  panelButtons: await panelButtons(pw) };
   pw.close();
   done(out);
 })().catch((e) => done({ error: String(e) }));
@@ -633,12 +698,14 @@ def fire_in_themes(m: "Marionette") -> dict:
     ok_ant = lambda o: bool(o) and (o.get("ant") or 0) >= 3
     # ◫ (a note beside the page, 2026-12-07): held to 🔥's bar, against Firefox's own ⚙ beside it.
     ok_beside = lambda o: bool(o) and (o.get("beside") or 0) >= 3 and (o.get("beside") or 0) >= 0.8 * (o.get("settings") or 0)
+    ok_panel = lambda o: bool(o) and (o.get("panelButtons") or 0) >= 3
     themes = [k for k in ("system", "light", "dark", "alpenglow") if got.get(k) is not None]
     return {
         "theme_fire_icon": bool(themes) and "dark" in themes and all(ok_icon(got[k]) for k in themes),
         "theme_fire_panel": bool(themes) and all((got[k].get("panel") or 0) >= 4.5 for k in themes),
         "theme_fire_private": ok_icon(got.get("private")),
         "theme_ant": bool(themes) and all(ok_ant(got[k]) for k in themes) and ok_ant(got.get("private")),
+        "theme_beside_panel": bool(themes) and all(ok_panel(got[k]) for k in themes) and ok_panel(got.get("private")),
         "theme_beside": bool(themes) and all(ok_beside(got[k]) for k in themes) and ok_beside(got.get("private")),
     }
 
@@ -1230,6 +1297,7 @@ def main() -> None:
             "🔥's question reads clearly in every one of them": page.get("theme_fire_panel") is True,
             "🔥 is clearly visible in a private window": page.get("theme_fire_private") is True,
             "◫ (a note beside the page) is clearly visible in every theme and a private window": page.get("theme_beside") is True,
+            "the buttons of the note beside are clearly visible in every theme and a private window": page.get("theme_beside_panel") is True,
             "the ant is clearly visible in every one of them and in a private window": page.get("theme_ant") is True,
             "forget when closing: the session keeps no site's cookies": closing.get("closing_session_level") is True,
             "forget when closing: opened again, no web tab comes back": closing.get("closing_closes_web_tabs") is True,
@@ -1252,15 +1320,9 @@ def main() -> None:
         feats = [f"{SERVER}/f/group/Library", f"{SERVER}/f/group/Tasks", f"{SERVER}/f/agenda",
                  f"{SERVER}/f/group/Food", f"{SERVER}/f/timeline", f"{SERVER}/f/group/Fitness",
                  f"{SERVER}/f/group/Health", f"{SERVER}/f/group/Music", f"{SERVER}/f/board"]
-        # In turn, three of each, and the median: two runs of each, one after the other, read the
-        # machine's load as a change of 4.5 MB per tab between two runs of the same pages.
-        one, five = [], []
-        for i in range(3):
-            one.append(measure(ff, work / f"feat1-{i}", work / "feat1.json", feats[:1], {}))
-            five.append(measure(ff, work / f"feat9-{i}", work / "feat9.json", feats, {}))
-        med = lambda xs: sorted(x.get("pss_kb") or 0 for x in xs)[len(xs) // 2] / 1024
-        per_tab = (med(five) - med(one)) / 8
-        print(f"browser-check: memory  one feature tab {med(one):.0f} MB, nine {med(five):.0f} MB (medians of 3): {per_tab:.1f} MB per extra tab")
+        per_tab, one, nine = tab_cost(ff, work / "feat", feats)
+        mb = lambda xs: "/".join(f"{x:.0f}" for x in xs)
+        print(f"browser-check: memory  one feature tab {mb(one)} MB, nine {mb(nine)} MB: {per_tab:.1f} MB per extra tab (medians)")
         checks["each extra feature tab costs at most 20 MB"] = per_tab <= 20
         for name, ok in checks.items():
             print(f"browser-check: {'ok  ' if ok else 'FAIL'} {name}")

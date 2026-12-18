@@ -97,13 +97,22 @@ Then press **Open in formicaria** to go to the note. It is yours: edit it, tag i
 - **Opening a note from a feature opens it in a tab of its own**, as a link would.
 - **Select text inside formicaria** and its icon appears beside it: bring the passage into the note you
   looked at last, any note, or a new one. (On web pages, the same icon; see below.)
-- **A note beside the page**: press **◫** in the tab row (or **Alt+Shift+B**). The page moves to the
-  left half; the right half has the cursor in a box that **finds a note** (or a view, or another web
-  page); here **Enter** opens the note found first. Choose one and it opens there, beside the page; a note you open from it stays there too.
-  Press **◫** (or **Alt+Shift+B**) again to close the side: the page fills the window as before.
-  Your note is saved as you write, so closing loses nothing.
+- **A note beside your pages**: press **◫** in the tab row (or **Alt+Shift+B**). A panel opens next to
+  the page, with the cursor in a box that **finds a note** (or a view): **Enter** opens the note found
+  first. **It stays as you change tabs**, at the place you left it, so one note serves every page you
+  have open, and what you bring in from any of them goes into it.
+  - **On any side**: the panel's side button puts it right, left, below or above the page. Drag its edge
+    to size it (double-click: back to its first size). Both are remembered.
+  - **🔍** finds another note for it; **←** goes back. A note you open from it stays in it; a web
+    address opens in a tab.
+  - It steps aside on formicaria's own tabs (Home, Notes…) and returns on the next web page. Press
+    **◫** there to have it there too.
+  - **✕**, **◫** or **Alt+Shift+B** closes it; **◫** again brings it back where it was. Your note is
+    saved as you write, so closing loses nothing.
+- **Every tab is where you left it**, a note you are reading or writing too, also when the browser put
+  the tab to sleep to save memory, or you loaded it again.
 - **Two tabs side by side**: drag a tab onto the left or right half of the page (Firefox's split
-  view), for any two tabs. **◫** on such a pair only separates them; both tabs stay.
+  view), for any two tabs. Right-click either tab to separate them.
 - **Switch back in one press**: **Alt+Shift+X** goes to the tab you had before, and again to come back.
 - Close any tab as you would any tab: its **×**, **Ctrl+W**, or a middle-click.
 - **Your tabs come back** when the browser starts again, unless **Forget when closing** is on (then

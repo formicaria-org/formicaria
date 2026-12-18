@@ -25,6 +25,9 @@ export interface EditorHandle {
   hasFocus(): boolean;
   /** The line box of the character at `pos`. */
   caretBox(pos: number): { top: number; left: number; lineHeight: number };
+  /** Where the line at height `y` starts: lines far from the screen are not drawn, so `caretBox`
+   *  cannot be searched for it. */
+  lineAt(y: number): number;
   /** The editor's own box. */
   box(): DOMRect;
   /** Scroll the editor so `pos` is in the middle of what it shows. */

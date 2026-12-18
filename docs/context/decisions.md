@@ -17461,6 +17461,9 @@ only). Extends *formicaria's browser grows …* (2026-11-15); nothing new ships.
 
 ## 2026-12-07 (evening) — A note beside the page in one press, closed in one press: ◫ and Alt+Shift+B `#ui`
 
+> **SUPERSEDED in part** (2026-12-18 → *The note beside is the window's, not a tab's*): ◫ no longer makes
+> a split view (points 1 and 3's mechanism). One press opens and the same press closes, as here.
+
 **The owner:** *"it should be easy to open and close by the side of a webpage another view with the
 possibility of opening in it a note, side by side a webpage. And also should be easy to close it and
 resume as usual."*
@@ -17590,7 +17593,8 @@ too"*.
    noted while visible because a hidden editor cannot be measured; a window hidden when its editor
    closed shows the place on coming back. A line too bare to find again (blank, a rule) gives way to
    the nearest line with words. In formicaria's browser on a computer a note is a tab of its own and
-   is never hidden this way, so there neither cause applies.
+   is never hidden this way, so there neither cause applies. *(Wrong in effect, 2026-12-18: that browser
+   lost the place by three other causes. See that day's later entry.)*
 
 **Checked:** `appTime.zone.test.ts` (summer time both sides, half-hour and fixed offsets, all-day),
 `Agenda.time.svelte.test.ts`, `Calendar.week.svelte.test.ts` (*every time says its zone*),
@@ -17657,3 +17661,136 @@ note beside it* walked again in formicaria's browser on the new bundle.
 
 **Four questions.** `#toolchain`. An existing development dependency, a minor version up; nothing new
 in the archive. **Permitted.**
+
+## 2026-12-18 — The note beside is the window's, not a tab's: a panel that stays while the tabs change `#ui`
+
+> **Supersedes in part** 2026-12-07 (evening) (◫ joins a tab to the page in Firefox's split view), and
+> **brings back in part** what *one server, many views* (2026-11-17) removed, the docked panel.
+
+**The owner:** *"when a note is opened close to a webpage, it stays 'attached' to its tab. When I browse
+online often I have multiple webpages open and all can help me with the note … Is there a way I can have
+it wherever I like close to all my navigation windows? … without opening a new window"*.
+
+**Found.** A split view belongs to two tabs; any third tab hides both. No setting of Firefox's changes
+that, and its own sidebar holds one add-on's page, on the left or the right only.
+
+**Decided.**
+1. **◫ and Alt+Shift+B open a panel of the window** (`formicaria.cfg`, `toggleBeside`), next to the pages
+   inside Firefox's page area. Choosing another web tab leaves it, its note, its place and its cursor
+   as they were. The same press closes it; opened again in that window, it is where it was. The first
+   time it starts on the one box (`/f/new?side`).
+2. **On any side of the page**: right, left, below, above, from a menu on the panel; its edge drags (and
+   takes the arrow keys). Side and sizes are kept on this device. Changing side only changes the
+   layout (`flex-direction`): nothing is moved in the window's document, which would load it again.
+3. **It steps aside on formicaria's own pages** (Home, Notes, a note's tab) and returns on the next web
+   page. ◫ pressed there shows it on that tab too: asked for, so given.
+4. **One thing at a time**: what is opened in it replaces it, never a pane within the pane, whatever its
+   width; a web address opens in a tab. This is what differs from the panel of 2026-11-15, which held
+   the whole app (views and notes nested inside, lean tabs, a fill-the-window state) and was
+   *"a little confusing"*. None of that returns: every feature and note is still a page in a tab.
+5. **Bring in goes to the panel's note while it is on screen**, else to the note looked at last, as before.
+   The page says which note it holds (`up: 'front'`) when shown, and that it is `away` when not.
+6. **Firefox's split view stays** for two tabs dragged together; ◫ no longer separates such a pair
+   (Firefox's own menu does): the panel goes beside both.
+7. A side left open by the release before becomes the panel at the next start.
+
+**Found on the way.** Firefox's `pageAction.setTitle` answers nothing, so the add-on's `.catch` on it threw
+each time and the snip's bar never named the note it would write into (since 2026-11-15). Fixed.
+
+**Cost.** One more page while it is open, as the split's half was; closed, it is unloaded a minute later (a
+quick second press finds it untouched). Some 300 lines more of the kit reach into Firefox's window,
+which a new ESR may move.
+
+**Checked.** `usability-check`'s *someone reading papers with a note beside them*, rewritten: the note is not
+loaded again from tab to tab nor from side to side (a mark left in its page is still there), its edge
+drags, it steps aside on Home and returns, a note opened from it stays, Bring in names its note, words
+typed just before closing are saved, a closed window brought back has it, and the old split's half
+becomes it. `browser-check` holds its buttons to 3:1 in every theme and a private window. Its memory
+per extra feature tab failed that day (22.1 MB against 20) with the commit before no better (23.7 against
+this one's 21.6, in turn); what it was is the last entry of this day.
+
+**Four questions.** `#ui`. Read: the entries above, *formicaria contains the browser* (2026-11-16: two
+together only when asked — kept: one press asks), *One row on formicaria's own tabs* and its 2026-12-16
+correction. **Contradicts** 2026-12-07's mechanism and 2026-11-17's point 4 in part: reversed here.
+Nothing new ships but code in the kit: no dependency, no file.
+
+## 2026-12-18 (later) — Every switch keeps the place, and a whole sitting is what is tested `#ui` `#data`
+
+**The owner:** *"when I have some tab with a note in it, I go to another webpage and then return to the
+tab with the note, the note is not at the location I left it but restarts from top"*; *"there should be
+in general fluid shifts, switches … not tested only separately but also in realistic usage scenarios"*;
+*"tests should have caught it"*.
+
+**Found**, in formicaria's browser itself, with a 200-paragraph note (paragraph left → paragraph shown):
+1. **Being written, then a web page and back: 69 → 6.** The browser's address row comes and goes with the
+   tab in front, so the note's page changes height. `revealCaret` took that for a phone's keyboard and
+   put the pane at its top. That is right where the editor scrolls itself; in a tab the *pane* scrolls.
+2. **Its tab unloaded meanwhile (Firefox does it when memory is short), or loaded again: 89 → 8.** A
+   browser returns the document's own scroll only; every page here scrolls a box inside it.
+3. **The line kept when the editor closes was the wrong one in a long note** (139 → 195): the search
+   asked for the box of lines that are not drawn, got zeros, and read them as above the middle.
+4. **An open note did not take what was written into it elsewhere** (another tab, the panel, the
+   assistant). Only a sync told it, so it showed the old text.
+
+2026-12-15's fix of the same report was tried on a throwaway page of the older frame and *reasoned* not to
+be needed in the browser. Each feature's walk passed because none left a place and came back to it.
+
+**Decided.**
+1. **A change of height is not a keyboard**: on a computer it moves nothing. Where the pane scrolls, the
+   caret is brought into what the pane shows, only if it is outside it; the pane is never put to its top.
+2. **Every page of the shell, and the note beside it, keeps where its boxes are** (`lib/keepPlace.ts`, one
+   action, in the tab's session): put back when the page is loaded again, stepped back to, or is a note.
+   A page chosen anew from the rail opens at its start. The person's own wheel, press or key ends the
+   return at once; a link to words in a note wins over it. The note open beside a page is there again too.
+3. **A note left while being written is kept by its line**, found again by its words: the editor and the
+   reading view differ in height. It comes back in the reading view, at that line. Typing in that line
+   changes those words, so it is noted again as one types and on leaving (found by the sitting below, which
+   failed in some runs only); words not found any more give way to how far down the text the line was.
+4. **The shell tells open notes that something was written** (`/api/changes`, which the lists already
+   follow). A note with nothing unsaved takes it, by the path a sync uses; a tab behind asks once, when shown.
+5. **`usability-check` has a sitting** (`session`): two long notes, one read and one written, a list, two web
+   pages and the panel, gone round in no tidy order with typing, bringing in, unloading, Back and loading
+   again between. After every switch the place is the same *and nothing moved to get there*. A new
+   feature that a person meets while doing something else joins it, besides its own walk.
+
+6. **The note beside a page is sized by its edge again** (the owner: *"didn't I lose the ability to resize an
+   open note on the side of some fm view?"* — yes, since 0.61.0 gave it a fixed width). Drag it, or the
+   arrow keys on it; double-click gives the first width back; kept on this device; 20rem of the page
+   always stays. The older frame's other lost piece came back with it: a recipe's note has *Ingredients
+   and servings*, into Food, on the computer.
+7. **Nothing a part can do is dropped in silence** (the owner: *"symptom of the same lack of proper
+   tests"*). `wired.parity.test.ts` reads what `Pane` can ask of its frame and what each of the computer's
+   pages answers. An action left out, or answered by an empty function, fails unless its reason is written
+   there. This is the parity list that `unifying-home-research-2026-11-22.md` §10.1 asked for, for what
+   passes through `Pane`; a thing the older frame did outside it (`App.svelte`'s own menus and keys) is
+   still only in the list by hand (`known-issues.md`, *The shell*).
+
+**Not covered.** The phone's app, whose process can be ended while away, opens afresh as before.
+
+**Four questions.** `#ui`, `#data` (the session storage of the tab: no note text but the eight words of
+the line being written, on this device, gone with the tab). Extends 2026-12-15's items 4 and 5 to the
+pages they had left out. No dependency, no file in the archive.
+
+## 2026-12-18 (night) — One site's tabs share two processes; a tab's cost is measured on a settled browser `#toolchain` `#ui`
+
+**The owner**, on the per-tab memory over its budget: *"try to bring it below 20"*.
+
+**Found**, process by process: nine of formicaria's tabs are one site, and Firefox gave them four content
+processes, 170 MB in all. In one process the same nine took some 100 MB. And the check's wobble was not the
+tabs: at a first start the privacy extensions are still being installed, and the same single tab read
+530 to 579 MB.
+
+**Decided.**
+1. `dom.ipc.processCount.webIsolated` is **2** in the kit (Firefox: 4). Two, not one: a busy tab leaves
+   the other process free. It is a default the person can change, and it holds for every site, since
+   Firefox has no such setting for one site alone: five tabs of one web site share two processes, not
+   four, so one that is stuck holds up more of its own. Different sites stay in different processes.
+2. **`browser-check` measures a tab on a profile that has started before** (`tab_cost`), once memory holds
+   still, as the memory budget has done since 2026-11-18. A run that did not open its pages stops the
+   check instead of being counted. **The budget stands at 20 MB.**
+
+**Measured**, in turn, medians of three, twice: four processes **16.0 and 15.7 MB** a tab, two **8.6 and
+9.4 MB**. By the old way of measuring, 11.2 MB with two, against 21.6 to 23.7 that morning with four.
+
+**Four questions.** `#toolchain`, `#ui`. A changed default of the browser's, so it earns this entry; it
+weakens no isolation between sites. **Permitted.** Nothing new ships.

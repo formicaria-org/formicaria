@@ -58,10 +58,120 @@
   list-style-image: url("chrome://global/skin/icons/settings.svg");
 }
 
-/* **◫ A note beside the page** (`formicaria.cfg`, `makeBeside`; 2026-12-07): Firefox's own split
-   view icon, in the toolbar's colour; shown pressed while the side is open. */
+/* **◫ A note beside the pages** (`formicaria.cfg`, `toggleBeside`; 2026-12-18): Firefox's own split
+   view icon, in the toolbar's colour; shown pressed while the panel is. */
 #formicaria-beside {
   list-style-image: url("chrome://browser/skin/split-view-right-16.svg");
+}
+
+/* Its panel, in the page area beside the pages. The side is the area's direction, nothing more: the
+   page in it is never moved in the document, which would load it again. */
+#tabbrowser-tabbox[formicaria-side="right"] {
+  flex-direction: row;
+}
+#tabbrowser-tabbox[formicaria-side="left"] {
+  flex-direction: row-reverse;
+}
+#tabbrowser-tabbox[formicaria-side="bottom"] {
+  flex-direction: column;
+}
+#tabbrowser-tabbox[formicaria-side="top"] {
+  flex-direction: column-reverse;
+}
+#tabbrowser-tabbox[formicaria-side] > #tabbrowser-tabpanels {
+  flex: 1 1 0;
+}
+#formicaria-panel {
+  flex: 0 0 42%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 75%;
+  overflow: hidden;
+  background-color: var(--toolbar-background-color);
+  color: var(--toolbar-text-color);
+}
+#tabbrowser-tabbox:is([formicaria-side="top"], [formicaria-side="bottom"]) > #formicaria-panel {
+  max-width: none;
+  max-height: 75%;
+}
+/* Collapsed, not `display: none`: its page stays drawn and keeps its place. */
+#tabbrowser-tabbox:not([formicaria-beside]) > :is(#formicaria-panel, #formicaria-panel-divider),
+:root[inDOMFullscreen] :is(#formicaria-panel, #formicaria-panel-divider) {
+  visibility: collapse;
+  flex-basis: 0 !important;
+  border: none;
+}
+#formicaria-panel-divider {
+  flex: 0 0 5px;
+  background-color: var(--toolbar-background-color);
+  border-inline: 1px solid var(--chrome-content-separator-color);
+  cursor: ew-resize;
+  touch-action: none;
+}
+#tabbrowser-tabbox:is([formicaria-side="top"], [formicaria-side="bottom"]) > #formicaria-panel-divider {
+  border-inline: none;
+  border-block: 1px solid var(--chrome-content-separator-color);
+  cursor: ns-resize;
+}
+#formicaria-panel-divider:is(:hover, :focus-visible),
+#tabbrowser-tabbox[formicaria-resizing] > #formicaria-panel-divider {
+  background-color: var(--focus-outline-color);
+  outline: none;
+}
+/* While the edge is dragged the pages take no mouse, so the drag is not lost over them. */
+#tabbrowser-tabbox[formicaria-resizing] > :is(#tabbrowser-tabpanels, #formicaria-panel) {
+  pointer-events: none;
+}
+#formicaria-panel-head {
+  padding: 2px 6px;
+  gap: 2px;
+  border-bottom: 1px solid var(--chrome-content-separator-color);
+}
+#formicaria-panel-head > toolbarbutton {
+  appearance: none;
+  margin: 0;
+  padding: 5px;
+  border-radius: 4px;
+  color: inherit;
+  fill: currentColor;
+  -moz-context-properties: fill, fill-opacity;
+}
+#formicaria-panel-head > toolbarbutton:not([disabled]):is(:hover, [open]) {
+  background-color: var(--toolbarbutton-hover-background);
+}
+#formicaria-panel-head > toolbarbutton:focus-visible {
+  outline: var(--focus-outline);
+}
+#formicaria-panel-head > toolbarbutton[disabled] {
+  visibility: hidden;
+}
+#formicaria-panel-head > toolbarbutton > :is(.toolbarbutton-text, .toolbarbutton-menu-dropmarker) {
+  display: none;
+}
+#formicaria-panel-head > toolbarbutton > .toolbarbutton-icon {
+  width: 16px;
+  height: 16px;
+}
+#formicaria-panel-back {
+  list-style-image: url("chrome://browser/skin/back.svg");
+}
+#formicaria-panel-find {
+  list-style-image: url("chrome://global/skin/icons/search-glass.svg");
+}
+#formicaria-panel-side {
+  list-style-image: url("chrome://devtools/skin/images/dock-side-right.svg");
+}
+[formicaria-side="left"] #formicaria-panel-side {
+  list-style-image: url("chrome://devtools/skin/images/dock-side-left.svg");
+}
+:is([formicaria-side="top"], [formicaria-side="bottom"]) #formicaria-panel-side {
+  list-style-image: url("chrome://devtools/skin/images/dock-bottom.svg");
+}
+[formicaria-side="top"] #formicaria-panel-side > .toolbarbutton-icon {
+  scale: 1 -1;
+}
+#formicaria-panel-close {
+  list-style-image: url("chrome://global/skin/icons/close.svg");
 }
 
 /* **🔥 Forget web data** in the tab row (`formicaria.cfg`, `makeFire`; 2026-11-28): a flame, drawn in

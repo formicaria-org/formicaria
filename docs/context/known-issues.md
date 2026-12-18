@@ -3130,6 +3130,9 @@ Built in this release (`decisions.md`, 2026-11-22, night, latest; `unifying-home
 - ＋ New's makes (board, discussion, paper, template);
 - redo, the player bar, view controls, and *Bring into another note…*.
 
+What `Pane` can ask of its page is held by `wired.parity.test.ts` (2026-12-18): an action dropped without a
+written reason fails.
+
 **Still not on the computer:**
 - swiping between a group's views;
 - dropping from a page into the front note;

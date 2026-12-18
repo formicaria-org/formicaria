@@ -287,7 +287,8 @@ async function replaceIn(note: unknown, from: unknown, to: string): Promise<Repl
 
 interface Port {
   name: string;
-  sender?: { url?: string };
+  /** `tab` is missing for the panel beside the pages (`formicaria.cfg`), which is no tab. */
+  sender?: { url?: string; tab?: unknown };
   onMessage: { addListener(f: (m: unknown) => void): void };
   onDisconnect: { addListener(f: () => void): void };
   postMessage(m: unknown): void;
@@ -307,6 +308,9 @@ interface Reply {
   say?: string;
 }
 let bridge: Port | null = null;
+/** **The panel beside the pages, while its note is on screen** (`decisions.md` 2026-12-18): that note
+ *  is the one in front, whichever tab is looked at. */
+let beside: Port | null = null;
 let asked = 0;
 const waiting = new Map<number, (r: Reply) => void>();
 
@@ -314,25 +318,35 @@ const waiting = new Map<number, (r: Reply) => void>();
   browser.runtime as unknown as { onConnect: { addListener(f: (p: Port) => void): void } }
 ).onConnect.addListener((p) => {
   if (p.name !== 'formicaria-bridge') return;
-  void config()
-    .then((c) => {
-      // Only formicaria's own page, at this run's address, may be the bridge.
-      if (!(p.sender?.url ?? '').startsWith(`${c.server}/`)) return p.disconnect();
-      bridge = p;
-      p.onDisconnect.addListener(() => {
-        if (bridge === p) bridge = null;
-      });
-      p.onMessage.addListener((m) => {
-        const r = m as Reply & { up?: string };
-        if (typeof r?.n === 'number') {
-          waiting.get(r.n)?.(r);
-          waiting.delete(r.n);
-        } else if (typeof r?.up === 'string') {
-          void fromApp(m as Record<string, unknown>);
-        }
-      });
-    })
-    .catch(() => p.disconnect());
+  // Only formicaria's own page, at this run's address, may be the bridge.
+  const ours = config().then(
+    (c) => (p.sender?.url ?? '').startsWith(`${c.server}/`),
+    () => false,
+  );
+  // Heard from the start, acted on once known to be ours: what a page says at once is not lost.
+  p.onMessage.addListener((m) => {
+    void ours.then((ok) => {
+      if (!ok) return;
+      const r = m as Reply & { up?: string };
+      if (typeof r?.n === 'number') {
+        waiting.get(r.n)?.(r);
+        waiting.delete(r.n);
+      } else if (r?.up === 'away') {
+        if (beside === p) beside = null;
+      } else if (typeof r?.up === 'string') {
+        if (r.up === 'front' && !p.sender?.tab) beside = p;
+        void fromApp(m as Record<string, unknown>);
+      }
+    });
+  });
+  p.onDisconnect.addListener(() => {
+    if (bridge === p) bridge = null;
+    if (beside === p) beside = null;
+  });
+  void ours.then((ok) => {
+    if (!ok) return p.disconnect();
+    bridge = p;
+  });
 });
 
 /** Ask the app in the panel; it answers `{ ok, title?, error? }`. */
@@ -809,7 +823,7 @@ const pageAction = (
   browser as unknown as {
     pageAction: {
       setIcon(d: { tabId: number; path: string }): Promise<void>;
-      setTitle(d: { tabId: number; title: string }): Promise<void>;
+      setTitle(d: { tabId: number; title: string }): Promise<void> | void;
     };
   }
 ).pageAction;
@@ -888,14 +902,16 @@ export async function pageNotes(tabId: number, url: string): Promise<PageNote[]>
   void pageAction
     .setIcon({ tabId, path: n ? 'icon-page-in.svg' : 'icon-page.svg' })
     .catch(() => {});
-  void pageAction
-    .setTitle({
+  // `setTitle` answers nothing in Firefox (no promise), so a `.catch` on it threw every time: this
+  // answered nobody, and the snip's bar never named the note in front (found 2026-12-18).
+  void Promise.resolve(
+    pageAction.setTitle({
       tabId,
       title: n
         ? `In ${n === 1 ? 'one' : n} of your notes · Snip what to bring in, or save the page`
         : 'Snip what to bring into formicaria, or save the page (Alt+Shift+S)',
-    })
-    .catch(() => {});
+    }),
+  ).catch(() => {});
   return found;
 }
 
@@ -939,7 +955,7 @@ async function noteInFront(t: { url?: string; title?: string }) {
           `^${c.server.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/f/note/([0-9A-Z]{26})`,
         ).exec(t.url)
       : null;
-  if (!m) return;
+  if (!m || beside) return;
   const title = (t.title ?? '').replace(/ — formicaria$/, '');
   front = { id: m[1], title, vault: '', assistant: front?.assistant ?? '' };
   void storage.local.set({ front: title });

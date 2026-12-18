@@ -84,7 +84,8 @@
   import { parseStamp, toStamp } from './stamp';
   import LiveEditor from './editor/LiveEditor.svelte';
   import type { EditorHandle } from './editor/handle';
-  import { KEYBOARD_EVENT } from './keyboard';
+  import { KEYBOARD_EVENT, keyboardInset } from './keyboard';
+  import { keepLine, keptLine } from './keepPlace';
   import { incoming } from './share.svelte';
   import * as nav from './nav.svelte';
   import {
@@ -476,6 +477,8 @@
     getNote(which)
       .then((n) => {
         if (cancelled) return;
+        // Left while being written, and its tab loaded again since: back to the line it was at.
+        readAt = n && !startEditing ? keptLine<Line>(n.id) : null;
         adopt(n);
         if (n && startEditing) editing = true; // "New note" opens straight in the editor
       })
@@ -1450,8 +1453,11 @@
     void save();
   }
   function onPageHidden() {
-    if (typeof document === 'undefined' || document.visibilityState === 'hidden')
+    if (typeof document === 'undefined' || document.visibilityState === 'hidden') {
       flushPendingSave();
+      // The last word typed a moment ago: the tab may be unloaded from here on.
+      if (editing) notePlace(0);
+    }
   }
   /// **An update is about to restart the program** (`updater.svelte.ts`): write what is pending and
   /// hand the updater the write, so it waits for this text to land before the program goes.
@@ -2276,6 +2282,7 @@
     if (editing) {
       readAt = placeInEditor() ?? editorAt;
       editorAt = null;
+      if (note) keepLine(note.id, null);
     }
     editing = !editing;
   }
@@ -2288,12 +2295,16 @@
   /// `findQuote`, as a link to a place is) and put in the middle of the reading view: the reverse of
   /// `openEditor`, which centres the caret. It is noted as the editor scrolls (`editorAt`), because
   /// leaving the window hides it before it closes, and nothing hidden can be measured.
-  let readAt: Quote | null = null;
-  let editorAt: Quote | null = null;
+  ///
+  /// `part`: how far down the text the line is, for when its words are not found (changed since, or
+  /// drawn as something else): near is better than the top.
+  type Line = Quote & { part: number };
+  let readAt: Line | null = null;
+  let editorAt: Line | null = null;
   let placeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The words of the line in the middle of what the editor shows; `null` when it shows nothing
-   *  measurable (hidden, or no layout). Line tops grow with the text, so a binary search finds it. */
-  function placeInEditor(): Quote | null {
+   *  measurable (hidden, or no layout). */
+  function placeInEditor(): Line | null {
     const ed = editorEl;
     if (!ed || !editing) return null;
     const b = ed.box();
@@ -2302,36 +2313,47 @@
     const mid = (Math.max(b.top, 0) + Math.min(b.bottom, innerHeight)) / 2;
     const starts = [0];
     for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) starts.push(i + 1);
-    let lo = 0;
-    let hi = starts.length - 1;
-    while (lo < hi) {
-      const m = (lo + hi + 1) >> 1;
-      if (ed.caretBox(starts[m]).top <= mid) lo = m;
-      else hi = m - 1;
-    }
+    const from = ed.lineAt(mid);
+    const lo = Math.max(0, starts.filter((at) => at <= from).length - 1);
     // The nearest line with words in it, below first: a blank line or a rule cannot be found again.
     for (let k = 0; k < starts.length; k++)
       for (const i of k ? [lo + k, lo - k] : [lo]) {
         if (i < 0 || i >= starts.length) continue;
         const q = lineQuote(text.slice(starts[i], (starts[i + 1] ?? text.length + 1) - 1));
-        if (q) return q;
+        if (q) return { ...q, part: i / starts.length };
       }
     return null;
   }
-  function notePlace() {
+  function notePlace(wait = 200) {
     clearTimeout(placeTimer);
-    placeTimer = setTimeout(() => {
+    const take = () => {
       const q = placeInEditor();
-      if (q) editorAt = q;
-    }, 200);
+      if (!q) return;
+      editorAt = q;
+      // Kept for the tab too: it may be unloaded, or loaded again, while this is being written.
+      if (note) keepLine(note.id, q);
+    };
+    if (wait) placeTimer = setTimeout(take, wait);
+    else take();
   }
+  // Writing in the line changes the words it is found by.
+  $effect(() => {
+    void draft;
+    if (editing) untrack(() => notePlace());
+  });
   /** Put `readAt` in the middle of the reading view, once the view is drawn and on the screen. */
   function showPlace() {
     const el = content;
     if (!readAt || editing || !el || !el.getClientRects().length) return;
     const r = findQuote(el, readAt);
+    const part = readAt.part;
     readAt = null;
-    r?.startContainer.parentElement?.scrollIntoView?.({ block: 'center' });
+    if (note) keepLine(note.id, null);
+    if (r) r.startContainer.parentElement?.scrollIntoView?.({ block: 'center' });
+    else {
+      const box = scrollerOf(el);
+      if (box) box.scrollTop = part * box.scrollHeight - box.clientHeight / 2;
+    }
   }
   // A window hidden while its editor closed: the place is shown when it is in front again.
   $effect(() => {
@@ -2512,6 +2534,22 @@
   function revealCaret() {
     const el = editorEl;
     if (!el || !el.hasFocus()) return;
+    const settling = performance.now() < settlingUntil;
+    // **A window that changed height is not a keyboard** (2026-12-18). On a computer the browser's
+    // address row comes and goes with the tab in front, so every return to a note being written
+    // resized it, and it was sent to its top, or to a caret the reader had scrolled away from.
+    if (!settling && !keyboardInset() && !globalThis.matchMedia?.('(pointer: coarse)')?.matches)
+      return;
+    // Where the *pane* is what scrolls (the editor as tall as its text), the pane is not put back to
+    // its top: the caret is brought into what the pane shows, and only when it is outside it.
+    const text = paneEl?.querySelector('.cm-scroller');
+    if (paneEl && text && text.scrollHeight <= text.clientHeight + 1 && text.clientHeight) {
+      const at = el.caretBox(el.selection().to);
+      const seen = paneEl.getBoundingClientRect();
+      const out = at.top < seen.top || at.top + 2 * at.lineHeight > seen.bottom;
+      if (settling || out) el.centre(el.selection().to);
+      return;
+    }
     // The pane first, for the reason `openEditor` gives: a caret that is "in view" inside an
     // editor that is itself scrolled off the screen is not in view. With the details form open
     // the editor is not at the pane's top, so there it is brought in by its nearest edge.
@@ -2521,7 +2559,7 @@
     // only when out of sight, which includes the last line of the box — a caret on the editor's
     // bottom edge is measured as inside it and read as hidden, against the keyboard with no line
     // below it. Either way it goes to the middle, so the two cases cannot disagree about where.
-    el.reveal(el.selection().to, performance.now() < settlingUntil);
+    el.reveal(el.selection().to, settling);
   }
   $effect(() => {
     if (!editing) return;

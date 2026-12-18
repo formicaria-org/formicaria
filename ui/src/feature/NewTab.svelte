@@ -9,13 +9,14 @@
   import { FEATURES } from '../lib/features';
   import * as ipc from '../lib/ipc';
   import FindNotes from './FindNotes.svelte';
+  import { inSide } from '../lib/side';
 
   let { go = (url: string) => location.assign(url) }: { go?: (url: string) => void } = $props();
   // **Enter searches the web on a new tab** (the owner, 2026-12-08: *"I would like to have simple
   // enter and not ctrl+enter as the command to search online"*); ↓ then Enter, or a click, opens a
-  // note. The side opened beside a page (`/f/new?side`, `formicaria.cfg`) is for finding a note, so
-  // there Enter opens the top note, as in every other box.
-  const side = typeof location !== 'undefined' && new URLSearchParams(location.search).has('side');
+  // note. The panel beside the pages (`/f/new?side`, `formicaria.cfg`) is for finding a note, so
+  // there Enter opens the top note, as in every other box, and a web address gets a tab.
+  const side = inSide();
 
   async function newNote() {
     const [made] = await ipc.createNotes([{ title: '', body: '', tags: [], start: '', props: {} }]);
@@ -33,7 +34,7 @@
       label="a note, a web address or a search"
       placeholder={`A note, an address, or a ${searchName()} search`}
       onopen={(id) => go(`/f/note/${id}`)}
-      onweb={go}
+      onweb={side ? (url) => void window.open(url, '_blank', 'noopener') : go}
     />
   </div>
   <ul class="features" aria-label="features">

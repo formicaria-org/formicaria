@@ -4,6 +4,7 @@ On a computer, formicaria's pages share one frame. Down the left is the **rail**
 place you chose, and on a wide screen a note you open appears **beside** it rather than in a new tab. The
 note beside has two buttons at its top: **⤢ Full screen**, to give it the whole page (**Back**
 returns), and **✕**, to close it and give the page its full width again.
+**Drag its left edge** to size it (double-click: its first width); the width is remembered.
 
 ## The rail
 

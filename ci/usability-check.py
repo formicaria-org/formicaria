@@ -15,8 +15,8 @@ profile of its own (never the owner's), against a real server with its own setti
 - **A keyboard user** — the new tab's field takes words and goes, without the mouse.
 - **Someone who counts on the protections** — the privacy test site (`ci/privacy_site.py`): trackers
   refused, GPC sent, tracking parts stripped, strict's fingerprinting protection, encrypted lookups.
-- **Someone reading a paper with a note beside it** — one press opens the side, a note opens in
-  it and stays in it, the same press closes it.
+- **Someone reading papers with a note beside them** — one press opens the panel, the note in it stays
+  as it is from tab to tab, on any side; the same press closes it.
 - **Someone adding a paper to their reading list** — an untitled list found by the chooser's search
   first, by its first line, and offered again before a word is typed.
 - **Someone downloading a whole dataset** — a zip the site builds as it sends must arrive whole
@@ -2398,35 +2398,65 @@ def researcher(ff: Path, work: Path) -> None:
 
 
 BESIDE_STATE = """
-const gb = gBrowser, t = gb.selectedTab, sv = t.splitview;
+const gb = gBrowser, t = gb.selectedTab;
+const at = (b) => b ? b.currentURI.spec : null;
+const box = document.getElementById('tabbrowser-tabbox');
+const page = document.getElementById('formicaria-panel-browser');
 const b = document.getElementById('formicaria-beside');
-return { at: t.linkedBrowser.currentURI.spec, tabs: gb.tabs.length,
-         split: sv ? sv.tabs.map((x) => x.linkedBrowser.currentURI.spec) : null,
-         shown: gb.tabs.filter((x) => x.linkedBrowser.docShellIsActive).length,
+const r = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); return [q.left, q.top, q.width, q.height].map(Math.round); };
+return { at: at(t.linkedBrowser), tabs: gb.tabs.length, split: !!t.splitview,
+         panel: box.hasAttribute('formicaria-beside') ? at(page) : null, active: !!page && page.docShellIsActive,
+         side: box.getAttribute('formicaria-side'), panelBox: r(document.getElementById('formicaria-panel')),
+         pagesBox: r(document.getElementById('tabbrowser-tabpanels')), edge: r(document.getElementById('formicaria-panel-divider')),
+         title: page?.contentTitle ?? '',
+         focused: document.activeElement === page,
          pressed: !!b && b.hasAttribute('checked'), button: !!b && b.checkVisibility(),
          addressRow: document.getElementById('nav-bar').getBoundingClientRect().height > 0 };
 """
 
 
+def in_panel(m, script: str, secs: int = 10):
+    """Run `script` in the panel's own page, which is no tab (the driver lists tabs only)."""
+    m.cmd("Marionette:SetContext", {"value": "chrome"})
+    try:
+        m.cmd("WebDriver:SetTimeouts", {"script": secs * 1000})
+        r = m.cmd("WebDriver:ExecuteAsyncScript", {"args": [script], "scriptTimeout": secs * 1000, "script": """
+            const [script, done] = arguments;
+            const mm = document.getElementById('formicaria-panel-browser').messageManager;
+            const name = 'fm-check-' + Math.random();
+            mm.addMessageListener(name, function got(x) { mm.removeMessageListener(name, got); done(x.data); });
+            mm.loadFrameScript('data:application/javascript;charset=utf-8,' + encodeURIComponent(
+              // A sandbox of the page's own rights: the page's policy refuses `eval`.
+              `{ let v; try { const s = new Cu.Sandbox(content, { sandboxPrototype: content, wantXrays: false });
+                   v = Cu.evalInSandbox(${JSON.stringify('(function () {' + script + '})()')}, s); }
+                 catch (e) { v = 'error: ' + e; } sendAsyncMessage(${JSON.stringify(name)}, v === undefined ? null : v); }`), false);"""})
+        return r.get("value") if isinstance(r, dict) else r
+    except RuntimeError as e:
+        return f"no answer: {e}"[:200]
+    finally:
+        m.cmd("Marionette:SetContext", {"value": "content"})
+
+
 def note_beside_a_page(ff: Path, work: Path) -> None:
-    """**A note beside the page, opened and closed in one press** (the owner, 2026-12-07: *"it should be
-    easy to open and close by the side of a webpage another view with the possibility of opening in it
-    a note … and also easy to close it and resume as usual"*). ◫ in the tab row (or Alt+Shift+B) puts
-    the one box beside the page; a note found there opens there, and one opened from it stays there;
-    the same press closes the side and the page fills the window. A split made by hand is only
-    separated."""
+    """**A note beside the pages, in one press, that stays while the tabs change** (the owner,
+    2026-12-07: *"easy to open and close by the side of a webpage"*; 2026-12-18: *"it stays 'attached'
+    to its tab … I have multiple webpages open and all can help me with the note"*). ◫ in the tab row
+    (or Alt+Shift+B) opens a panel of the window: a note found there opens there, stays as it is from
+    tab to tab (never loaded again), goes on any side of the page, takes what is brought in, steps
+    aside on formicaria's own pages, and comes back at the next start."""
     import http.server
     import threading
-    who = "someone reading a paper with a note beside it"
+    who = "someone reading papers with a note beside them"
     made = bc.post("/api/create_notes", {"vault": "", "notes": [
         {"body": "# Papers to read this week\n\n- [ ] the trail paper"},
         {"title": "Trail pheromones", "body": "What the paper says about trails."},
+        {"title": "Nest building", "body": "Looked at in a tab of its own."},
     ]})
     ids = [n["id"] for n in made] if isinstance(made, list) else []
-    check(who, "set up: the notes are made", len(ids) == 2, str(made)[:200])
-    if len(ids) != 2:
+    check(who, "set up: the notes are made", len(ids) == 3, str(made)[:200])
+    if len(ids) != 3:
         return
-    listed, other = ids
+    listed, other, apart = ids
     page = b"<!doctype html><title>A paper on trails</title><h1>A paper on trails</h1><p>Ants lay trails.</p>"
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -2443,15 +2473,11 @@ def note_beside_a_page(ff: Path, work: Path) -> None:
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", DL_PORT + 1), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     paper = f"http://localhost:{DL_PORT + 1}/paper.html"
+    second = f"{paper}?second"
     m = launch(ff, work / "profile-beside", f"{SERVER}/f/home")
 
     def state() -> dict:
         return chrome(m, BESIDE_STATE) or {}
-
-    def keys(text: str) -> None:
-        acts = [a for ch in text for a in ({"type": "keyDown", "value": ch}, {"type": "keyUp", "value": ch})]
-        m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "kb", "actions": acts}]})
-        m.cmd("WebDriver:ReleaseActions")
 
     def alt_shift_b() -> dict:
         """The window's Alt+Shift+B, as its key fires it (keys sent to a page do not pass the window's
@@ -2461,96 +2487,521 @@ def note_beside_a_page(ff: Path, work: Path) -> None:
                             const was = { key: true, modifiers: k.getAttribute('modifiers'), letter: k.getAttribute('key') };
                             k.doCommand(); return was;""") or {}
 
-    def to_tab(part: str) -> None:
-        hs = m.cmd("WebDriver:GetWindowHandles")
-        for h in (hs["value"] if isinstance(hs, dict) else hs):
-            m.cmd("WebDriver:SwitchToWindow", {"handle": h})
-            if part in m.cmd("WebDriver:GetCurrentURL")["value"]:
-                return
-
     def until(pred, secs: int = 15) -> dict:
         s = {}
-        for _ in range(secs * 2):
+        for _ in range(secs * 4):
             s = state()
             if pred(s):
                 return s
-            time.sleep(0.5)
+            time.sleep(0.25)
         return s
 
-    try:
-        time.sleep(5)
-        new_tab(m, paper, 3)
-        alone = state()
-        check(who, "◫ is in the tab row, not pressed, on a web page",
-              alone.get("button") is True and alone.get("pressed") is False, str(alone))
-        # One press: the one box beside the page.
-        said = click_in_window(m, "#formicaria-beside")
-        s = until(lambda s: bool(s.get("split")) and "/f/new" in s.get("at", ""))
-        check(who, "one press puts formicaria beside the page, the page on the left",
-              said == "pressed" and s.get("split") is not None and len(s["split"]) == 2
-              and s["split"][0] == paper and "/f/new" in s["split"][1] and s.get("shown") == 2, f"{said} {s}")
-        check(who, "◫ shows pressed while the side is open", s.get("pressed") is True, str(s))
-        time.sleep(1.5)
-        # The one box has the keyboard: words, Enter, and the note opens in the side.
-        to_tab("/f/new")
-        focus = content(m, "return document.activeElement && document.activeElement.getAttribute('aria-label')")
-        where = chrome(m, "return [document.activeElement?.id || document.activeElement?.localName, document.commandDispatcher.focusedElement?.localName ?? null]")
-        where = [where, content(m, "const a = document.activeElement; return [a && a.outerHTML.slice(0, 120), document.querySelectorAll('input').length, [...document.querySelectorAll('input')].map(i => i.getAttribute('aria-label')), document.hasFocus(), location.href]")]
-        check(who, "the side's one box has the keyboard", focus == "a note, a web address or a search", f"{focus} (window: {where})")
-        keys("papers to read")
-        time.sleep(1.5)
-        keys("")
-        s = until(lambda s: f"/f/note/{listed}" in s.get("at", ""))
-        check(who, "a note found in the side opens there, beside the page",
-              f"/f/note/{listed}" in s.get("at", "") and s.get("split") is not None and s["split"][0] == paper, str(s))
-        tabs_before = s.get("tabs")
-        # The note's side in front, the page beside it: Firefox has one address row for both halves,
-        # and the page keeps it (the owner, 2026-12-16: it went while the note side was clicked).
-        check(who, "with the note's side in front, the page beside it keeps the address row",
-              s.get("addressRow") is True and "/f/note/" in s.get("at", ""), str(s))
-        # A picture of it, for a person to look at (the whole window: both halves), once drawn.
-        time.sleep(2)
+    def to_tab(part: str) -> dict:
+        """The tab at `part`, put in front as a click on it does."""
+        chrome(m, f"gBrowser.selectedTab = gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec.includes({json.dumps(part)})); return 1;")
+        return until(lambda s: part in s.get("at", ""))
+
+    def picture(name: str) -> None:
         m.cmd("Marionette:SetContext", {"value": "chrome"})
         try:
-            (bc.CACHE / "note-beside.png").write_bytes(base64.b64decode(m.cmd("WebDriver:TakeScreenshot", {"full": False})["value"]))
+            (bc.CACHE / name).write_bytes(base64.b64decode(m.cmd("WebDriver:TakeScreenshot", {"full": False})["value"]))
         finally:
             m.cmd("Marionette:SetContext", {"value": "content"})
-        # Opened from the side the way formicaria opens a note (a tab of its own): it stays in the side.
-        to_tab(f"/f/note/{listed}")
-        content(m, f"window.open('{SERVER}/f/note/{other}', '_blank', 'noopener'); return 1;")
-        s = until(lambda s: f"/f/note/{other}" in s.get("at", ""))
-        check(who, "a note opened from the side stays in the side, no new tab",
-              f"/f/note/{other}" in s.get("at", "") and s.get("tabs") == tabs_before
-              and s.get("split") is not None and s["split"][0] == paper, f"{tabs_before} {s}")
-        # The same gesture closes it: the page alone again.
-        to_tab(paper)
+
+    def holds(s: dict, note: str) -> bool:
+        return f"/f/note/{note}" in (s.get("panel") or "")
+
+    def kept() -> bool:
+        return in_panel(m, "return window.fmStay === 1;") is True
+
+    def put_on(side: str) -> dict:
+        """The side chosen in the panel's menu, as a person picks it."""
+        click_in_window(m, "#formicaria-panel-side")
+        until(lambda _: chrome(m, "return document.getElementById('formicaria-panel-sides').state === 'open'"), 5)
+        chrome(m, f"""const menu = document.getElementById('formicaria-panel-sides');
+                      menu.activateItem(menu.querySelector('[value="{side}"]')); return 1;""")
+        return until(lambda s: s.get("side") == side, 5)
+
+    try:
+        new_tab(m, second, 1)
+        new_tab(m, paper, 1)
+        to_tab("paper.html")
+        chrome(m, f"gBrowser.selectedTab = gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec === {json.dumps(paper)}); return 1;")
+        alone = until(lambda s: s.get("at") == paper)
+        n = alone.get("tabs")
+        check(who, "◫ is in the tab row, not pressed, on a web page",
+              alone.get("button") is True and alone.get("pressed") is False and alone.get("panel") is None, str(alone))
+        # One press: the one box, next to the page, and no tab more.
+        said = click_in_window(m, "#formicaria-beside")
+        s = until(lambda s: "/f/new" in (s.get("panel") or ""))
+        pb, gb = s.get("panelBox") or [0] * 4, s.get("pagesBox") or [0] * 4
+        check(who, "one press puts formicaria beside the page, with no tab of its own",
+              said == "pressed" and "/f/new" in (s.get("panel") or "") and s.get("at") == paper and s.get("tabs") == n
+              and pb[0] >= gb[0] + gb[2] and pb[2] > 250 and gb[2] > 250, f"{said} {s}")
+        check(who, "◫ shows pressed while it is open", s.get("pressed") is True, str(s))
+        focus = None
+        for _ in range(40):
+            focus = in_panel(m, "const a = document.activeElement; return document.hasFocus() && a ? a.getAttribute('aria-label') : null;")
+            if focus == "a note, a web address or a search":
+                break
+            time.sleep(0.25)
+        check(who, "its one box has the keyboard", focus == "a note, a web address or a search", f"{focus} {state()}")
+        # Words, Enter, and the note opens in the panel.
+        in_panel(m, """const i = document.querySelector('input[aria-label="a note, a web address or a search"]');
+                       i.value = 'papers to read'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1;""")
+        for _ in range(40):
+            if in_panel(m, "return !!document.querySelector('[aria-label=\"search results\"]')?.textContent.includes('Papers to read this week');") is True:
+                break
+            time.sleep(0.25)
+        in_panel(m, """document.querySelector('input[aria-label="a note, a web address or a search"]')
+                         .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return 1;""")
+        s = until(lambda s: holds(s, listed) and "Papers" in s.get("title", ""))
+        check(who, "a note found there opens there, beside the page", holds(s, listed) and s.get("at") == paper and s.get("tabs") == n, str(s))
+        check(who, "with the note clicked into, the page keeps its address row", s.get("addressRow") is True and s.get("focused") is True, str(s))
+        # **The point of it**: another tab, and the note is still there, as it was.
+        in_panel(m, "window.fmStay = 1; return 1;")
+        s = to_tab("?second")
+        check(who, "another web tab chosen: the note is still beside it, not loaded again",
+              s.get("at") == second and holds(s, listed) and kept(), str(s))
+        picture("note-beside.png")
+        # Any side, and the page in it never loads again.
+        for side in ("left", "bottom", "top", "right"):
+            s = put_on(side)
+            (px, py, pw, ph), (gx, gy, gw, gh) = s.get("panelBox") or [0] * 4, s.get("pagesBox") or [0] * 4
+            right = {"left": px + pw <= gx, "right": px >= gx + gw, "top": py + ph <= gy, "bottom": py >= gy + gh}[side]
+            time.sleep(0.5)
+            picture(f"note-beside-{side}.png")
+            check(who, f"it goes {side} of the page, whole, and is not loaded again",
+                  right and min(pw, gw) > 250 and min(ph, gh) > 120 and kept(), str(s))
+            extra = in_panel(m, "return [...document.querySelectorAll('.rail, .close-note')].filter((e) => e.checkVisibility()).map((e) => e.className).join();")
+            check(who, f"{side}: it holds the note alone, no list of places and no second ✕", extra == "", str(extra))
+        # Its edge, dragged.
+        before = state()
+        ex, ey, ew, eh = before["edge"]
+        m.cmd("Marionette:SetContext", {"value": "chrome"})
+        try:
+            drag(m, (ex + ew // 2, ey + eh // 2), (ex + ew // 2 + 120, ey + eh // 2))
+        finally:
+            m.cmd("Marionette:SetContext", {"value": "content"})
+        s = until(lambda s: abs(s["panelBox"][2] - (before["panelBox"][2] - 120)) < 12, 5)
+        check(who, "its edge drags, and the size is kept",
+              abs(s["panelBox"][2] - (before["panelBox"][2] - 120)) < 12
+              and chrome(m, "return Services.prefs.getIntPref('formicaria.beside.width', 0)") == s["panelBox"][2], f"{before} → {s}")
+        # formicaria's own pages: it steps aside, and returns on the web's.
+        s = to_tab("/f/home")
+        s = until(lambda s: s.get("panel") is None)
+        check(who, "on formicaria's own pages it steps aside, hidden to its page too",
+              s.get("panel") is None and s.get("active") is False and s.get("pressed") is False
+              and s.get("panelBox", [0, 0, 1])[2] == 0, str(s))
+        click_in_window(m, "#formicaria-beside")
+        s = until(lambda s: holds(s, listed))
+        check(who, "◫ pressed there shows it there", holds(s, listed) and "/f/home" in s.get("at", ""), str(s))
+        s = to_tab("?second")
+        check(who, "back on a web page it is there, as it was", holds(s, listed) and kept(), str(s))
+        # What it opens: a note stays in it, a web page gets a tab.
+        in_panel(m, f"window.open('{SERVER}/f/note/{other}', '_blank', 'noopener'); return 1;")
+        s = until(lambda s: holds(s, other) and s.get("tabs") == n)
+        check(who, "a note opened from it stays in it, no new tab, the same page in front",
+              holds(s, other) and s.get("tabs") == n and s.get("at") == second, f"{n} {s}")
+        in_panel(m, f"window.open('{paper}?third', '_blank', 'noopener'); return 1;")
+        s = until(lambda s: "?third" in s.get("at", ""))
+        check(who, "a web page opened from it gets a tab, and it stays beside",
+              "?third" in s.get("at", "") and s.get("tabs") == n + 1 and holds(s, other), f"{n} {s}")
+        chrome(m, "gBrowser.removeTab(gBrowser.selectedTab); return 1;")
+        # Bring in goes to its note, though another note's tab was looked at since.
+        chrome(m, f"gBrowser.selectedTab = gBrowser.addTab('{SERVER}/f/note/{apart}', {{ triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }}); return 1;")
+        until(lambda _: "Nest building" in (chrome(m, "return gBrowser.selectedTab.label") or ""))
+        to_tab("?second")
+        until(lambda s: holds(s, other) and "Trail" in s.get("title", ""))
+        host = chrome(m, f"return WebExtensionPolicy.getByID('{ADDON}')?.mozExtensionHostname")
+        got = tell_addon(m, host, {"type": "snip-info"})
+        check(who, "Bring in goes into the note beside, named as the target", got.get("front") == "Trail pheromones", str(got)[:200])
+        chrome(m, "gBrowser.removeTab(gBrowser.selectedTab); return 1;")
+        n2 = to_tab("?second").get("tabs")
+        # Typed, and closed at once: kept. The same gesture closes it; again, and it is where it was.
+        in_panel(m, "[...document.querySelectorAll('p')].find((p) => p.textContent.includes('What the paper says'))?.click(); return 1;")
+        for _ in range(40):
+            if in_panel(m, "return !!document.querySelector('.cm-content');") is True:
+                break
+            time.sleep(0.25)
+        typed = in_panel(m, "document.querySelector('.cm-content').focus(); return document.execCommand('insertText', false, 'Typed last. ');")
         bound = alt_shift_b()
-        s = until(lambda s: s.get("split") is None)
-        check(who, "Alt+Shift+B closes the side; the page fills the window again",
-              bound.get("modifiers") == "alt,shift" and bound.get("letter") == "B" and s.get("split") is None and s.get("at") == paper and s.get("shown") == 1
-              and s.get("tabs") == (tabs_before or 0) - 1 and s.get("pressed") is False, f"{bound} {s}")
-        # And the button, both ways.
+        s = until(lambda s: s.get("panel") is None)
+        check(who, "Alt+Shift+B closes it; the page fills the window again",
+              bound.get("modifiers") == "alt,shift" and bound.get("letter") == "B" and s.get("panel") is None
+              and s.get("at") == second and s.get("tabs") == n2 and s.get("pressed") is False
+              and s["panelBox"][2] == 0 and s["edge"][2] == 0, f"{bound} {s}")
+        body = ""
+        for _ in range(40):
+            body = json.dumps(bc.post("/api/get", {"id": other}))
+            if "Typed last." in body:
+                break
+            time.sleep(0.25)
+        check(who, "what was typed just before closing is in the note", typed is True and "Typed last." in body, f"{typed} {body[:300]}")
         click_in_window(m, "#formicaria-beside")
-        s = until(lambda s: bool(s.get("split")))
-        click_in_window(m, "#formicaria-beside")
-        s2 = until(lambda s: s.get("split") is None)
-        check(who, "◫ opens the side and closes it again",
-              bool(s.get("split")) and s2.get("split") is None and s2.get("at") == paper, f"{s} → {s2}")
-        # Two pages the person put side by side themselves: separated, nothing closed.
-        chrome(m, f"""const gb = gBrowser, sp = Services.scriptSecurityManager.getSystemPrincipal();
-                      const a = gb.selectedTab, b = gb.addTab('{paper}?two', {{ triggeringPrincipal: sp }});
+        s = until(lambda s: holds(s, other))
+        check(who, "◫ opens it again where it was", holds(s, other) and s.get("pressed") is True, str(s))
+        # Two pages the person put side by side themselves: both kept, the note beside them.
+        chrome(m, f"""const gb = gBrowser, a = gb.selectedTab, b = gb.tabs.find((t) => t.linkedBrowser.currentURI.spec === {json.dumps(paper)});
                       gb.addTabSplitView([a, b]); gb.selectedTab = a; return 1;""")
-        time.sleep(1.5)
-        n = state().get("tabs")
-        alt_shift_b()
-        s = until(lambda s: s.get("split") is None)
-        check(who, "a split made by hand is only separated, both pages kept",
-              s.get("split") is None and s.get("tabs") == n, f"{n} {s}")
+        s = until(lambda s: s.get("split"))
+        check(who, "two web pages in Firefox's split view, the note beside both",
+              s.get("split") is True and holds(s, other) and s.get("tabs") == n2, str(s))
+        # **At the next start**: a window brought back by the session has its panel back; one left by the
+        # release before, with the note in a split view's half, has it in the panel.
+        for what, make in (
+            ("a window brought back by the session has its note beside again",
+             f"w.gBrowser.selectedTab.linkedBrowser.fixupAndLoadURIString({json.dumps(paper)}, o); await wait(1500); w.formicariaBeside(); await wait(1500);"
+             f"w.document.getElementById('formicaria-panel-browser').fixupAndLoadURIString('{SERVER}/f/note/{other}?side', o); await wait(2500);"),
+            ("a split view the release before left becomes the note beside",
+             f"const a = w.gBrowser.addTab({json.dumps(paper)}, o), b = w.gBrowser.addTab('{SERVER}/f/note/{other}', o); await wait(2500);"
+             "w.SessionStore.setCustomTabValue(b, 'formicaria-side', '1'); w.gBrowser.addTabSplitView([a, b]); w.gBrowser.selectedTab = b; await wait(1000);"),
+        ):
+            m.cmd("Marionette:SetContext", {"value": "chrome"})
+            try:
+                m.cmd("WebDriver:SetTimeouts", {"script": 60000})
+                r = m.cmd("WebDriver:ExecuteAsyncScript", {"args": [], "scriptTimeout": 60000, "script": """
+                    const done = arguments[arguments.length - 1];
+                    (async () => {
+                      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+                      const o = { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() };
+                      let w = window.OpenBrowserWindow();
+                      await new Promise((r) => w.addEventListener('load', r, { once: true }));
+                      await wait(3000);
+                      %s
+                      const { TabStateFlusher } = ChromeUtils.importESModule('resource:///modules/sessionstore/TabStateFlusher.sys.mjs');
+                      await TabStateFlusher.flushWindow(w);
+                      const closed = new Promise((r) => Services.obs.addObserver(function f() { Services.obs.removeObserver(f, 'sessionstore-closed-objects-changed'); r(); }, 'sessionstore-closed-objects-changed'));
+                      w.close(); await closed;
+                      w = SessionStore.undoCloseWindow(0);
+                      let out = {};
+                      for (let i = 0; i < 60; i++) {
+                        await wait(250);
+                        const p = w.document.getElementById('formicaria-panel-browser');
+                        out = { panel: p?.currentURI?.spec ?? null, shown: !!w.document.getElementById('tabbrowser-tabbox')?.hasAttribute('formicaria-beside'),
+                                tabs: w.gBrowser?.tabs.map((t) => t.linkedBrowser.currentURI.spec), split: !!w.gBrowser?.selectedTab.splitview };
+                        if (out.shown && out.panel?.includes('/f/note/') && !out.split) break;
+                      }
+                      w.close();
+                      return out;
+                    })().then(done, (e) => done({ error: String(e) }));""" % make})
+            finally:
+                m.cmd("Marionette:SetContext", {"value": "content"})
+            r = (r.get("value") if isinstance(r, dict) and "value" in r else r) or {}
+            check(who, what, f"/f/note/{other}" in (r.get("panel") or "") and r.get("shown") is True and r.get("split") is False
+                  and not any(f"/f/note/{other}" in t for t in r.get("tabs") or []), str(r))
+        errors = chrome(m, "return Services.console.getMessageArray().map(String).filter((x) => /formicaria\\.cfg/.test(x) && /rror/.test(x) && !/Install failed|Content-Security-Policy/.test(x)).slice(0, 5)")
+        check(who, "the browser's script raised nothing on the way", not errors, str(errors)[:600])
         m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
     except Exception as e:  # noqa: BLE001
-        check(who, "the browser still open", False, repr(e)[:200])
+        check(who, "the walk ran to its end", False, f"{repr(e)[:300]} {traceback.format_exc()[-300:]}")
     finally:
         srv.shutdown()
+    bc.stop(ff)
+
+
+MIDDLE = """
+  const p = document.querySelector('.page, main') || document.body, r = p.getBoundingClientRect();
+  for (const dy of [0, 12, -12, 24, -24, 40, -40, 56, -56, 72, -72]) {
+    const e = document.elementFromPoint(r.left + r.width / 2, innerHeight / 2 + dy);
+    const m = /Paragraph (\\d+)\\b/.exec(e?.closest('p, li, .cm-line')?.textContent ?? '');
+    if (m) return +m[1];
+  }
+  return null;
+"""
+
+
+def note_kept_in_place(ff: Path, work: Path) -> None:
+    """**A note's tab comes back where it was left** (the owner, 2026-12-18: *"I go to another webpage
+    and then return to the tab with the note, the note is not at the location I left it but restarts
+    from top"*). A long note, left for a web page and come back to, in each way that can lose the
+    place: only reading; writing in it; the tab unloaded meanwhile, as Firefox does when memory is
+    short; the note changed meanwhile; the page loaded again."""
+    who = "someone going between a long note and a web page"
+    text = "\n\n".join(f"Paragraph {i} of the long note, with enough words in it to be read as a line of its own." for i in range(1, 201))
+    made = bc.post("/api/create_notes", {"vault": "", "notes": [{"title": "A long note", "body": text}]})
+    note = made[0]["id"]
+    m = launch(ff, work / "profile-place", f"{SERVER}/f/note/{note}")
+
+    def middle(secs: int = 12):
+        return wait_for(m, MIDDLE, secs)
+
+    def scroll_to(n: int):
+        """Scrolled as a wheel does: whatever box scrolls is moved, until paragraph `n` is in the middle."""
+        for _ in range(60):
+            at = middle(3)
+            if at is None or abs(at - n) <= 1:
+                return at
+            content(m, f"""let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+                while (e && !(e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement;
+                (e ?? document.scrollingElement).scrollTop += {max(-400, min(400, (n - at) * 30))}; return 1;""")
+            time.sleep(0.08)
+        return middle(1)
+
+    def away_and_back(during: str = ""):
+        """To the web tab, `during` there, and back to the note's."""
+        chrome(m, "gBrowser.selectedTab = gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec.startsWith('about:license')); return 1;")
+        time.sleep(1.5)
+        if during:
+            chrome(m, f"const note = gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec.includes('{note}')); {during}")
+            time.sleep(1.5)
+        chrome(m, f"gBrowser.selectedTab = gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec.includes('{note}')); return 1;")
+        for _ in range(40):
+            h = handles_where(m, note)
+            if h and wait_for(m, "return /Paragraph \\d+/.test(document.querySelector('main')?.textContent ?? '');", 1):
+                break
+        time.sleep(1.5)
+        return middle()
+
+    def near(a, b) -> bool:
+        return a is not None and b is not None and abs(a - b) <= 4
+
+    try:
+        chrome(m, "gBrowser.addTab('about:license', { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }); return 1;")
+        handles_where(m, note)
+        check(who, "the long note is there", middle(20) is not None)
+        left = scroll_to(80)
+        back = away_and_back()
+        check(who, "reading, then a web page: back where it was", near(left, back), f"left at {left}, back at {back}")
+        left = scroll_to(90)
+        back = away_and_back("gBrowser.discardBrowser(note, true); return !note.linkedPanel;")
+        check(who, "the tab unloaded for memory meanwhile: back where it was", near(left, back), f"left at {left}, back at {back}")
+        left = scroll_to(100)
+        m.cmd("WebDriver:Refresh")
+        time.sleep(3)
+        back = middle()
+        check(who, "loaded again: back where it was", near(left, back), f"left at {left}, back at {back}")
+        left = scroll_to(110)
+        chrome(m, "gBrowser.selectedTab = gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec.startsWith('about:license')); return 1;")
+        bc.post("/api/put", {"to": {"note": note}, "md": "Brought in at the end."})
+        back = away_and_back()
+        check(who, "something brought into it meanwhile: back where it was", near(left, back), f"left at {left}, back at {back}")
+        # Writing: a click puts the editor there, scrolled on, then away.
+        left = scroll_to(60)
+        spot = content(m, "const p = [...document.querySelectorAll('main p')].find((p) => p.textContent.startsWith('Paragraph 60 ')).getBoundingClientRect(); return [p.left + 60, p.top + p.height / 2];")
+        m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+            {"type": "pointerMove", "duration": 0, "origin": "viewport", "x": int(spot[0]), "y": int(spot[1])},
+            {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]})
+        m.cmd("WebDriver:ReleaseActions", {})
+        check(who, "a click on the text opens the editor", bool(wait_for(m, "return !!document.querySelector('.cm-content')")))
+        time.sleep(2)
+        left = scroll_to(70)
+        back = away_and_back()
+        check(who, "writing, then a web page: back where it was", near(left, back), f"left at {left}, back at {back}, editor {content(m, 'return !!document.querySelector(`.cm-content`)')}")
+        left = scroll_to(140)
+        back = away_and_back("gBrowser.discardBrowser(note, true); return 1;")
+        check(who, "writing, the tab unloaded meanwhile: back where it was", near(left, back), f"left at {left}, back at {back}")
+        # Words typed into the very line it is found by, and the tab unloaded at once.
+        left = scroll_to(120)
+        spot = content(m, "const p = [...document.querySelectorAll('main p')].find((p) => p.textContent.startsWith('Paragraph 120 ')).getBoundingClientRect(); return [p.left + 30, p.top + p.height / 2];")
+        m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+            {"type": "pointerMove", "duration": 0, "origin": "viewport", "x": int(spot[0]), "y": int(spot[1])},
+            {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]})
+        m.cmd("WebDriver:ReleaseActions", {})
+        wait_for(m, "return !!document.querySelector('.cm-content')")
+        time.sleep(2)
+        m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "k", "actions": [a for c in "new words " for a in ({"type": "keyDown", "value": c}, {"type": "keyUp", "value": c})]}]})
+        back = away_and_back("gBrowser.discardBrowser(note, true); return 1;")
+        check(who, "typed in the very line, and the tab unloaded: back at it, the words there", near(left, back) and "new words" in str(bc.post("/api/get", {"id": note}).get("body", "")), f"left at {left}, back at {back}")
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the walk ran to its end", False, f"{repr(e)[:300]} {traceback.format_exc()[-300:]}")
+    bc.stop(ff)
+
+
+def a_working_session(ff: Path, work: Path) -> None:
+    """**One sitting, everything at once** (the owner, 2026-12-18: *"fluid shifts, switches … not tested
+    only separately but also in realistic usage scenarios"*). Two long notes (one being read, one being
+    written), a list of notes, two web pages and a note in the panel beside them, gone round again and
+    again in no tidy order, with what happens meanwhile: words typed, a passage brought in, tabs unloaded
+    for memory, a note's link followed and stepped back from, the note beside a page loaded again. After
+    every switch: the place is the same, nothing moved to get there, and the words typed are kept."""
+    import http.server
+    import threading
+    who = "someone working with notes and web pages at once"
+
+    def long(name: str, first: str = "") -> str:
+        return first + "\n\n".join(f"Paragraph {i} of {name}, with enough words in it to be read as a line of its own." for i in range(1, 161))
+    made = bc.post("/api/create_notes", {"vault": "", "notes": [
+        {"title": "Read here", "body": long("the one read")}, {"title": "Written here", "body": long("the one written")},
+        {"title": "Beside here", "body": long("the one beside")},
+        *[{"title": f"Session entry {i}", "body": f"Entry {i}."} for i in range(60)]]})
+    reading, writing, beside, other = (made[k]["id"] for k in range(4))
+    html = ("<!doctype html><title>Long page</title><main>" + "".join(f"<p>Paragraph {i} of a web page, as long as the others are.</p>" for i in range(1, 301)) + "</main>").encode()
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", DL_PORT + 2), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    web = f"http://localhost:{DL_PORT + 2}"
+    tabs = {"read": reading, "write": writing, "list": "/f/timeline", "web1": "/one.html", "web2": "/two.html"}
+    m = launch(ff, work / "profile-session", f"{SERVER}/f/note/{reading}")
+    at = "gBrowser.tabs.find((t) => t.linkedBrowser.currentURI.spec.includes(%s))"
+    # Where the tallest scrolling box is, in pixels; and what moved since the tab was shown.
+    SPOT = """const b = [document.scrollingElement, ...document.querySelectorAll('main, main *')]
+        .filter((e) => e.scrollHeight > e.clientHeight + 4 && (e === document.scrollingElement || /auto|scroll/.test(getComputedStyle(e).overflowY)))
+        .sort((a, b) => b.scrollHeight - a.scrollHeight)[0]; return b ? Math.round(b.scrollTop) : null;"""
+    WATCH = """window.fmMoved = []; document.addEventListener('scroll', (e) => { if (!document.hidden) window.fmMoved.push(Math.round((e.target.scrollTop ?? scrollY))); }, true); return 1;"""
+
+    def show(name: str, settle: float = 0.6):
+        chrome(m, f"gBrowser.selectedTab = {at % json.dumps(tabs[name])}; return 1;")
+        for _ in range(40):
+            if handles_where(m, tabs[name]) and wait_for(m, "return document.readyState === 'complete' && !document.hidden", 1):
+                break
+            time.sleep(0.1)
+        time.sleep(settle)
+
+    def spot():
+        return content(m, SPOT)
+
+    left: dict = {}
+
+    def same(name: str, slack: int = 3) -> str:
+        """Empty when `name`, in front now, is where it was left."""
+        now = spot()
+        return "" if now is not None and abs(now - left[name]) <= slack else f"{name}: left at {left[name]}px, now {now}px"
+
+    try:
+        for part in ("write", "list"):
+            url = f"{SERVER}/f/note/{writing}" if part == "write" else f"{SERVER}/f/timeline"
+            chrome(m, f"gBrowser.addTab({json.dumps(url)}, {{ triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }}); return 1;")
+        for part in ("one", "two"):
+            chrome(m, f"gBrowser.addTab({json.dumps(f'{web}/{part}.html')}, {{ triggeringPrincipal: Services.scriptSecurityManager.createNullPrincipal({{}}) }}); return 1;")
+        time.sleep(4)
+        for name, px in (("read", 2300), ("list", 900), ("web1", 1700), ("web2", 4100), ("write", 1900)):
+            show(name, 1.5)
+            content(m, SPOT.replace("return b ? Math.round(b.scrollTop) : null;", f"b.scrollTop = {px}; return 1;"))
+            time.sleep(0.4)
+            if name == "write":
+                box = content(m, "const p = [...document.querySelectorAll('main p')].find((p) => { const r = p.getBoundingClientRect(); return r.top > innerHeight * 0.45; }).getBoundingClientRect(); return [p.left + 60, p.top + p.height / 2];")
+                m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+                    {"type": "pointerMove", "duration": 0, "origin": "viewport", "x": int(box[0]), "y": int(box[1])},
+                    {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]})
+                m.cmd("WebDriver:ReleaseActions", {})
+                check(who, "a click on the text starts writing there", bool(wait_for(m, "return !!document.querySelector('.cm-content')")))
+                time.sleep(2)
+            content(m, WATCH)
+            left[name] = spot()
+        check(who, "set up: five tabs, each left somewhere down its page", all((v or 0) > 300 for v in left.values()), str(left))
+
+        # Round and round, in no tidy order, writing a word at each return to the note being written.
+        wrong, moved, words = [], [], []
+        order = "read web1 write web2 list web1 read write list read web2 write read list web1 web2 write".split()
+        for n, name in enumerate(order):
+            content(m, "window.fmMoved = []; return 1;")
+            show(name, 0.4)
+            wrong += [w] if (w := same(name)) else []
+            far = [y for y in (content(m, "return window.fmMoved") or []) if abs(y - left[name]) > 3]
+            moved += [f"{name} went through {far[:4]}"] if far else []
+            if name == "write":
+                word = f"typedword{n}"
+                m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "k", "actions": [a for c in word + " " for a in ({"type": "keyDown", "value": c}, {"type": "keyUp", "value": c})]}]})
+                words.append(word)
+                time.sleep(0.3)
+                left[name] = spot()
+        check(who, "seventeen switches: every tab where it was left", not wrong, "; ".join(wrong)[:400])
+        check(who, "and nothing moved on the way there", not moved, "; ".join(moved)[:400])
+        time.sleep(1.5)
+        body = str(bc.post("/api/get", {"id": writing}).get("body", ""))
+        check(who, "every word typed between switches is in the note, together", all(w in body for w in words) and " ".join(words) in body, f"{words} in {body[body.find(words[0]) - 40:][:160]!r}")
+
+        # The panel beside: its note scrolled, then the web tabs and formicaria's own in turn.
+        show("web1")
+        chrome(m, "window.formicariaBeside(); return 1;")
+        time.sleep(3)
+        chrome(m, f"document.getElementById('formicaria-panel-browser').fixupAndLoadURIString('{SERVER}/f/note/{beside}?side', {{ triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }}); return 1;")
+        for _ in range(40):
+            if (in_panel(m, SPOT.replace("return b ? Math.round(b.scrollTop) : null;", "if (!b || b.scrollHeight < 4000) return 0; b.scrollTop = 2600; return 1;")) == 1):
+                break
+            time.sleep(0.25)
+        time.sleep(1)
+        was = in_panel(m, SPOT)
+        wrong = []
+        for name in "web2 read web1 list write web2 web1".split():
+            show(name, 0.4)
+            now = in_panel(m, SPOT)
+            wrong += [f"after {name}: {was} then {now}"] if not was or now is None or abs((now or 0) - was) > 3 else []
+        check(who, "the note beside keeps its place through web pages and formicaria's own", not wrong, "; ".join(wrong)[:300])
+        chrome(m, "window.formicariaBeside(); return 1;")
+        time.sleep(1)
+        wrong = []
+        for name in ("read", "write", "list"):
+            show(name)
+            left[name] = spot()
+        # Brought into the note being written, from elsewhere, while its tab is behind; then written in again.
+        show("web1")
+        bc.post("/api/put", {"to": {"note": writing}, "md": "Put in from elsewhere."})
+        time.sleep(0.5)
+        show("write", 1.5)
+        check(who, "brought into the note being written: its place is kept", not same("write"), same("write"))
+        m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "k", "actions": [a for c in "afterwards " for a in ({"type": "keyDown", "value": c}, {"type": "keyUp", "value": c})]}]})
+        words.append("afterwards")
+        time.sleep(2.5)
+        body = str(bc.post("/api/get", {"id": writing}).get("body", ""))
+        said = content(m, "return document.querySelector('main').innerText.match(/.{0,40}(someone else|changed this note).{0,60}/i)?.[0] ?? ''")
+        check(who, "and writing goes on where it was, with both in the note and no false conflict", " ".join(words) in body and "Put in from elsewhere." in body and not said, f"said {said!r}; words {' '.join(words) in body}, put {'Put in from elsewhere.' in body}")
+        left["write"] = spot()
+        # Meanwhile: something brought into the note being read, and tabs unloaded for memory.
+        show("web2")
+        left["web2"] = spot()
+        bc.post("/api/put", {"to": {"note": reading}, "md": "Brought in from a page."})
+        chrome(m, "".join(f"gBrowser.discardBrowser({at % json.dumps(tabs[n])}, true);" for n in ("write", "list")) + "return 1;")
+        show("read", 1.5)
+        check(who, "a passage brought in meanwhile: the note is where it was, with it in", not same("read") and bool(wait_for(m, "return document.querySelector('main').textContent.includes('Brought in from a page.')", 8)), same("read"))
+        show("list", 2.5)
+        check(who, "the list, unloaded for memory meanwhile: where it was", not same("list", 40), same("list", 40))
+        seen = [w for w in words]
+        show("write", 2.5)
+        near = content(m, f"const r = document.createRange(); const w = document.createTreeWalker(document.querySelector('main'), 4); for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.includes({json.dumps(seen[-1])})) {{ r.selectNode(n); const b = r.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; }} return false;")
+        check(who, "the note being written, unloaded: what was being written is on the screen", near is True, f"at {spot()}px, left at {left['write']}px")
+
+        # A link in a note, and Back.
+        show("read")
+        content(m, f"history.pushState(null, '', '/f/note/{other}'); dispatchEvent(new PopStateEvent('popstate', {{ state: null }})); return 1;")
+        time.sleep(1.5)
+        content(m, "history.back(); return 1;")
+        time.sleep(2.5)
+        check(who, "another note in the same tab, then Back: where it was", not same("read", 40), same("read", 40))
+
+        # Home with a note beside it, loaded again.
+        goto(m, f"{SERVER}/f/timeline", 3)
+        content(m, f"sessionStorage.setItem('fm-item', JSON.stringify({{ path: '/f/timeline', id: '{beside}' }})); return 1;")
+        m.cmd("WebDriver:Refresh")
+        panel = "document.querySelector('aside.item .panel')"
+        if wait_for(m, f"return {panel}?.scrollHeight > 4000", 10):
+            content(m, f"{panel}.scrollTop = 2000; return 1;")
+            time.sleep(0.6)
+            m.cmd("WebDriver:Refresh")
+        back = wait_for(m, f"const p = {panel}; return p && Math.abs(p.scrollTop - 2000) < 40", 10)
+        check(who, "a note open beside a page, loaded again: still there, where it was", bool(back), str(content(m, f"return {panel}?.scrollTop ?? 'no note beside'")))
+        # Its edge, dragged: wider, still so when loaded again, and never over the whole page.
+        edge = "document.querySelector('.item-edge').getBoundingClientRect()"
+        width = "return Math.round(document.querySelector('aside.item').getBoundingClientRect().width);"
+        first = content(m, width)
+        x, y = content(m, f"const r = {edge}; return [Math.round(r.left), Math.round(r.top + r.height / 2)];")
+        drag(m, (x, y), (x - 90, y))
+        wider = content(m, width)
+        check(who, "the note beside is sized by dragging its edge", abs(wider - first - 90) <= 3, f"{first} then {wider}")
+        m.cmd("WebDriver:Refresh")
+        wait_for(m, f"return !!{panel}", 10)
+        check(who, "and is as wide when loaded again", abs(content(m, width) - wider) <= 3, f"{wider} then {content(m, width)}")
+        x = content(m, f"return Math.round({edge}.left);")
+        drag(m, (x, y), (260, y))
+        room = content(m, "return Math.round(document.querySelector('main.page').getBoundingClientRect().width);")
+        check(who, "dragged as far as it goes, the page beside it still has room", room >= 300, f"{room}px left")
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the session ran to its end", False, f"{repr(e)[:300]} {traceback.format_exc()[-400:]}")
+    srv.shutdown()
     bc.stop(ff)
 
 
@@ -2847,6 +3298,8 @@ def main() -> None:
             "downloads": lambda: downloader(ff, work),
             "into-list": lambda: bringing_into_a_list(ff, work),
             "beside": lambda: note_beside_a_page(ff, work),
+            "place": lambda: note_kept_in_place(ff, work),
+            "session": lambda: a_working_session(ff, work),
         }
         # `FM_USABILITY_ONLY=media` runs one while working on it; a release runs them all.
         only = os.environ.get("FM_USABILITY_ONLY", "").split(",")
