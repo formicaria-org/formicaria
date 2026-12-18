@@ -17789,6 +17789,14 @@ tabs: at a first start the privacy extensions are still being installed, and the
    still, as the memory budget has done since 2026-11-18. A run that did not open its pages stops the
    check instead of being counted. **The budget stands at 20 MB.**
 
+3. **The whole browser is measured settled too.** The same day the +10 % budget read +3.8 % and +10.5 %: one
+   browser had the tracker lists and the ad blocker by then, another had not (Mozilla's services took 8 s to
+   3 minutes). The check waits until both are there, prepares each browser once and starts it three times.
+   `usability-check` likewise waits for the lists before it wants trackers refused.
+4. **What the slow downloads showed in the product**, fixed in `formicaria.cfg`: while the ad blocker was
+   downloading, no privacy switch was read; 🔥's question said what stayed signed in from the last reading,
+   not from now; and the reading ended with the window it began in, though others stayed open.
+
 **Measured**, in turn, medians of three, twice: four processes **16.0 and 15.7 MB** a tab, two **8.6 and
 9.4 MB**. By the old way of measuring, 11.2 MB with two, against 21.6 to 23.7 that morning with four.
 

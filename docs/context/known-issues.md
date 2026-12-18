@@ -10,7 +10,8 @@ A tapped PDF is fetched whole before Android's chooser opens (`MainActivity.kt` 
 nothing on screen says so. On a slow day an arXiv paper of 5.8 MB took **61 s** in the emulator
 (over 30 s to the computer alone), during which the page looks dead. `phone-media-check` waited 40 s
 and failed twice on that; it now waits up to 120 s and prints how long the hand-off took
-(`decisions.md` 2026-12-15, later). Not fixed: a progress line (or handing the address to the PDF
+(`decisions.md` 2026-12-15, later), on a small paper since 2026-12-18 (the 5.8 MB one took 100 s to the
+computer alone on a slow line). Not fixed: a progress line (or handing the address to the PDF
 app at once) is the change to make.
 
 ## Highlights: limits (2026-11-29)
@@ -157,7 +158,9 @@ banner rules had not loaded yet or do not cover it.
 Mozilla's list service after the first start, and uBlock Origin Lite installs from addons.mozilla.org
 then too. Until they arrive, trackers on a page can load (seen in `usability-check`, 2026-11-19,
 release 0.57.0's gate). Afterwards every start has both. Not repaired: it would mean shipping the
-lists in the kit.
+lists in the kit. Measured 2026-12-18 on fresh profiles: the lists after 8 to 177 s; on a slow line
+(70 KB/s) the ad blocker, 10 MB, was not there after 5 minutes. Nothing says so on screen. Both are also
+fetched by the policy and by `formicaria.cfg` at once, so a first start downloads the ad blocker twice.
 
 ## A kit change is not live until the kit is refreshed — and a check must start over the old one (2026-11-19)
 

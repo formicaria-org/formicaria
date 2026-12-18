@@ -129,25 +129,43 @@ def measure(firefox: Path, profile: Path, report: Path, urls: list[str], extra_e
     `warm`: on a profile that has already started once, as a person's browser is every day after the
     first (2026-11-18). At a first start formicaria's privacy extensions are still downloading and
     installing, and how far they had got moved its memory by up to 300 MB between identical runs; the
-    first start's work (the extensions, the privacy switches) is then settled, not raced."""
-    if profile.exists():
+    first start's work (the extensions, the privacy switches) is then settled, not raced. **Settled by
+    looking** (2026-12-18), not after 45 s: Mozilla's tracker lists and the ad blocker came in anything
+    from 8 s to minutes, so one browser was measured with them and the other without. A profile once
+    settled is started again as it is."""
+    settled = warm and (profile / "settled").exists()
+    if profile.exists() and not settled:
         shutil.rmtree(profile)
-    profile.mkdir(parents=True)
+    profile.mkdir(parents=True, exist_ok=True)
+    (profile / "user.js").write_text('user_pref("toolkit.startup.max_resumed_crashes", -1);\n')
     report.unlink(missing_ok=True)
     env = dict(os.environ, FM_BROWSER_CHECK=str(report), **extra_env)
-    if warm:
+    if warm and not settled:
         subprocess.Popen(
             [str(firefox / "firefox"), "--headless", "--no-remote", "--name", "formicaria-check",
              "--profile", str(profile), *urls],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
-        time.sleep(45)
+        want_ads = (firefox / "distribution" / "policies.json").exists() and \
+            "uBOLiteRedux" in (firefox / "distribution" / "policies.json").read_text()
+        # Long, for a slow line: the ad blocker is 10 MB (at 70 KB/s, with the lists beside it, 5 min was short).
+        for _ in range(1200):
+            time.sleep(1)
+            lists = len(list((profile / "safebrowsing").glob("*-track-digest256.vlpset")))
+            ads = not want_ads or any((profile / "extensions").glob("uBOLiteRedux*"))
+            if lists >= 4 and ads:
+                break
+        else:
+            fail(f"a new browser did not get its protections in 20 minutes: {lists} tracker lists, ad blocker {ads}")
+        settled_kb(firefox, least=30, most=90)
         stop(firefox)
         for _ in range(30):  # gone, so the profile is free for the second start
             if not procs_under(firefox):
                 break
             time.sleep(1)
-        # The same pages again, not the warm-up's tabs restored beside them (formicaria restores the
+        (profile / "settled").touch()
+    if warm:
+        # The same pages again, not the last start's tabs restored beside them (formicaria restores the
         # last session; unmodified Firefox does not), so both open exactly `urls`.
         (profile / "sessionstore.jsonlz4").unlink(missing_ok=True)
         shutil.rmtree(profile / "sessionstore-backups", ignore_errors=True)
@@ -157,10 +175,13 @@ def measure(firefox: Path, profile: Path, report: Path, urls: list[str], extra_e
          "--profile", str(profile), *urls],
         env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
-    time.sleep(30)
-    kb = pss_kb(firefox)
+    kb = settled_kb(firefox, least=30, most=60)
     data = json.loads(report.read_text()) if report.exists() else {}
     stop(firefox)
+    for _ in range(30):
+        if not procs_under(firefox):
+            break
+        time.sleep(1)
     data["pss_kb"] = kb
     return data
 
@@ -1219,8 +1240,8 @@ def main() -> None:
             sys.exit(0 if all(v is True for k, v in page.items() if k.startswith(mine)) else 1)
         kit, base = [], []
         for i in range(RUNS):
-            kit.append(measure(ff, work / f"kit-profile-{i}", work / f"kit-{i}.json", [f"{SERVER}/f/group/Library", *PAGES], {}, warm=True))
-            base.append(measure(base_ff, work / f"stock-profile-{i}", work / "stock.json", [SERVER, *PAGES], {}, warm=True))
+            kit.append(measure(ff, work / "kit-profile", work / f"kit-{i}.json", [f"{SERVER}/f/group/Library", *PAGES], {}, warm=True))
+            base.append(measure(base_ff, work / "stock-profile", work / "stock.json", [SERVER, *PAGES], {}, warm=True))
         first = kit[0]
         # Each start's memory beside what it had installed by then: the privacy extensions install at
         # the first start, and how far they got moves the figure (2026-11-18).

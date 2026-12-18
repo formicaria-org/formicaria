@@ -1673,11 +1673,13 @@ def main() -> None:
             cdp.evaluate(CLOSE_JS)
             # A PDF: the phone's PDF app is offered.
             adb("logcat", "-c", check_rc=False)
-            say(f"opening a PDF: {cdp.evaluate(OPEN_JS % json.dumps('https://arxiv.org/pdf/2401.00001'))}")
+            say(f"opening a PDF: {cdp.evaluate(OPEN_JS % json.dumps('https://arxiv.org/pdf/0704.0005'))}")
             chooser = ""
             # **Up to two minutes** (2026-12-15): the app fetches the whole PDF before Android's
             # chooser opens (`openPdf`), and this paper (5.8 MB) took arXiv over 30 s to serve to the
-            # computer alone, so 40 s failed twice on a slow day with nothing wrong in the app.
+            # computer alone, so 40 s failed twice on a slow day with nothing wrong in the app. **A small
+            # paper since** (2026-12-18): on a 58 KB/s line the 5.8 MB one took 100 s to the computer
+            # alone. What is proved is the hand-off, and 138 KB proves it as well.
             started = time.time()
             for _ in range(120):
                 time.sleep(1)

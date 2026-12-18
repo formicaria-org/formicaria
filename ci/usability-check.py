@@ -713,7 +713,21 @@ def privacy_minded(ff: Path, work: Path) -> None:
             # STATE_REPLACED_TRACKING_CONTENT (a stand-in) 0x10, STATE_ALLOWED_TRACKING_CONTENT… not counted.
             return {o for o, rows in entries.items() for r in rows if r and r[1] and (r[0] & (0x1000 | 0x10000 | 0x40 | 0x10))}
 
-        time.sleep(10)
+        # **The lists first, then the trackers** (2026-12-18). They came from Mozilla 17 to 72 s after a new
+        # profile's first start, and a page opened before them is not protected: a slow list read as a
+        # broken protection. Waited for by looking, and said apart when they never come.
+        began, lists = time.time(), 0
+        while time.time() - began < 240:
+            lists = chrome(m, """
+              const d = Cc['@mozilla.org/url-classifier/dbservice;1'].getService(Ci.nsIUrlClassifierDBService);
+              return new Promise((done) => {
+                d.getTables((t) => done(t.split('\\n').filter((x) => /^(social|analytics|ads|content)-track-digest256;./.test(x)).length));
+                setTimeout(() => done(0), 4000); });""") or 0
+            if lists >= 4:
+                break
+            time.sleep(1)
+        print(f"usability:      tracker lists: {lists} of 4 after {time.time() - began:.0f} s")
+        check(who, "Mozilla's tracker lists reach a new browser", lists >= 4, f"{lists} of 4 in {time.time() - began:.0f} s")
         for attempt in range(1, 7):
             chrome(m, "window.__fmNet.asked.length = 0; window.__fmNet.answered.length = 0; return true;")
             goto(m, page, 6)
@@ -763,6 +777,43 @@ def privacy_minded(ff: Path, work: Path) -> None:
         addons = chrome(m, "return Services.prefs.getStringPref('formicaria.privacy.addons', '[]')") or "[]"
         check(who, "More sites brings no extension", "gdpr@cavi.au.dk" not in addons and "74145f27" not in addons, addons)
         bc.post("/api/set_privacy", {"more_sites": False})
+        # 🔥 says what stays signed in as it is at the press, not as it was read last.
+        asked = """const p = document.getElementById('formicaria-fire-panel'); return p?.state === 'open' ? document.getElementById('formicaria-fire-said').textContent : '';"""
+        bc.post("/api/set_privacy", {"fireproof_add": "kept-just-now.example"})
+        chrome(m, "document.getElementById('formicaria-fire').click(); return 1;")
+        said = ""
+        for _ in range(20):
+            said = chrome(m, asked) or ""
+            if said:
+                break
+            time.sleep(0.25)
+        check(who, "🔥's question names a site kept signed in a moment ago", "kept-just-now.example" in said, said)
+        chrome(m, "document.getElementById('formicaria-fire-panel')?.hidePopup(); return 1;")
+        # The window the browser started in closes, another stays: the switches still reach it.
+        old = m.cmd("WebDriver:GetWindowHandle")["value"]
+        chrome(m, "window.OpenBrowserWindow(); return 1;")
+        others = []
+        for _ in range(60):
+            hs = m.cmd("WebDriver:GetWindowHandles")
+            others = [h for h in (hs["value"] if isinstance(hs, dict) else hs)]
+            if chrome(m, "return [...Services.wm.getEnumerator('navigator:browser')].length") == 2 and len(others) > 1:
+                break
+            time.sleep(0.25)
+        time.sleep(2)
+        fresh = next((h for h in others if h != old and not m.cmd("WebDriver:SwitchToWindow", {"handle": h}) is False
+                      and chrome(m, "return window !== [...Services.wm.getEnumerator('navigator:browser')][0]")), None)
+        check(who, "set up: a second window", fresh is not None, str(others))
+        if fresh:
+            chrome(m, "for (const w of [...Services.wm.getEnumerator('navigator:browser')]) if (w !== window) w.close(); return 1;")
+            v = bc.post("/api/set_privacy", {"fireproof_add": "kept-later.example", "more_sites": True}).get("v")
+            seen = None
+            for _ in range(60):
+                seen = chrome(m, "return Services.prefs.getIntPref('formicaria.privacy.v', -1)")
+                if seen == v:
+                    break
+                time.sleep(0.25)
+            check(who, "a switch changed after the first window closed reaches the browser", v is not None and seen == v, f"v {v}, browser {seen}")
+            bc.post("/api/set_privacy", {"more_sites": False})
         try:
             m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
         except Exception:  # noqa: BLE001 - the connection goes with the browser
