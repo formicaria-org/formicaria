@@ -1201,11 +1201,11 @@ The gray-screen fix and its tests are in
   that deferred this was one font; everything else was 362 KB. (2) The canvas renders only in a real
   browser, so
   it's **unverified in headless CI** (build, code-split, and the board round-trip
-  are tested; the visual editor is not). (3) Whole-note **embeds** shipped
-  2026-07-21 (`![](note:id)`), but a **board** embedded renders its raw Excalidraw
-  *scene JSON* as a body, not the canvas — the embed path is the Markdown renderer,
-  which never invokes the board widget. So a board is still effectively open-on-its-own;
-  canvas-inside-an-embed is the remaining gap. Planned in [plan.md](./plan.md) (Track S #4).
+  are tested; the visual editor is not). (3) A board **embedded** in a note is a still picture
+  since 2026-12-19 (`boardPicture.ts`), not a canvas to draw on in place: pressing it opens the
+  board. Chinese, Japanese and Korean words in it have the system's letters, as on the board. A web
+  page frame on a board is an empty frame in the picture. In the phone app a board changed by a sync
+  while its note is open is drawn again when the note is next opened (there is no change stream there).
 
 ## Self-update: run for real on a phone and on Linux (2026-09-11)
 

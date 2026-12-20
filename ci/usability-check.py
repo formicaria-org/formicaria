@@ -2860,6 +2860,237 @@ def note_kept_in_place(ff: Path, work: Path) -> None:
     bc.stop(ff)
 
 
+PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+
+def board_scene(words: str, extra: int = 0) -> str:
+    """A board as Excalidraw keeps it: a box, words in the hand-drawn letters, an arrow, a photo, a link."""
+    base = {"angle": 0, "strokeColor": "#1e1e1e", "backgroundColor": "transparent", "fillStyle": "solid", "strokeWidth": 2,
+            "strokeStyle": "solid", "roughness": 1, "opacity": 100, "groupIds": [], "frameId": None, "roundness": None, "seed": 7,
+            "version": 1, "versionNonce": 1, "isDeleted": False, "boundElements": None, "updated": 1, "link": None, "locked": False}
+    els = [
+        {**base, "id": "r1", "type": "rectangle", "x": 0, "y": 0, "width": 260, "height": 120, "backgroundColor": "#a5d8ff", "link": "https://example.org/away"},
+        {**base, "id": "t1", "type": "text", "x": 30, "y": 40, "width": 200, "height": 35, "text": words, "originalText": words, "fontSize": 28,
+         "fontFamily": 5, "textAlign": "left", "verticalAlign": "top", "containerId": None, "autoResize": True, "lineHeight": 1.25},
+        {**base, "id": "a1", "type": "arrow", "x": 270, "y": 60, "width": 160, "height": 40, "points": [[0, 0], [160, 40]], "lastCommittedPoint": None,
+         "startBinding": None, "endBinding": None, "startArrowhead": None, "endArrowhead": "arrow", "elbowed": False},
+        {**base, "id": "i1", "type": "image", "x": 450, "y": 40, "width": 120, "height": 120, "fileId": "f1", "status": "saved", "scale": [1, 1], "crop": None},
+        *[{**base, "id": f"e{i}", "type": "ellipse", "x": 100 * i, "y": 200, "width": 80, "height": 80, "backgroundColor": "#ffc9c9"} for i in range(extra)],
+    ]
+    return json.dumps({"type": "excalidraw", "version": 2, "source": "formicaria", "elements": els, "appState": {"viewBackgroundColor": "#ffffff"},
+                       "files": {"f1": {"mimeType": "image/png", "id": "f1", "dataURL": PIXEL, "created": 1}}})
+
+
+def a_board_in_a_note(ff: Path, work: Path) -> None:
+    """**A board embedded in a note is seen in the note** (the owner, 2026-12-18: *"if I embed a board in a
+    note, there is no way to have it visualized from the note itself?"*): drawn whole in its own letters,
+    nothing moving as it arrives, again when the board changes, in the editor too; pressed, the board
+    opens, and Back is where the note was left. One far down the note loads no drawing code until near."""
+    who = "someone with a board in a note"
+    made = bc.post("/api/create_notes", {"vault": "", "notes": [{"title": "Plan board", "body": board_scene("Two steps")}]})
+    board = made[0]["id"]
+    bc.post("/api/set_property", {"id": board, "key": "view", "value": "board"})
+    filler = "\n\n".join(f"Paragraph {i} around the board, with words enough for a line of its own." for i in range(1, 61))
+    notes = bc.post("/api/create_notes", {"vault": "", "notes": [
+        {"title": "With a board", "body": f"First words.\n\n![](note:{board})\n\n{filler}"},
+        {"title": "Board far down", "body": f"{filler}\n\n![](note:{board})\n\nLast words."}]})
+    near, far = (n["id"] for n in notes)
+    code = "performance.getEntriesByType('resource').filter((e) => /\\/prod-|excalidraw|\\/fonts\\//i.test(e.name) && !/asset-path|css/.test(e.name))"
+    m = launch(ff, work / "profile-board", f"{SERVER}/f/note/{far}", 'user_pref("browser.window.width", 1280);\nuser_pref("browser.window.height", 860);\n')
+    pic = "document.querySelector('.board-picture')"
+    try:
+        check(who, "far down a note: the frame is there", bool(wait_for(m, f"return !!{pic}", 20)))
+        time.sleep(1)
+        early = content(m, f"return [{pic}.querySelector('svg') === null, {code}.map((e) => e.name.split('/').pop())];")
+        check(who, "and no drawing code was fetched for it yet", early[0] and not early[1], str(early))
+        before = content(m, f"return Math.round({pic}.getBoundingClientRect().height);")
+        content(m, f"{pic}.scrollIntoView({{ block: 'center' }}); window.fmT = performance.now(); return 1;")
+        there = wait_for(m, f"if (!{pic}.querySelector('svg')) return false; window.fmT2 ??= performance.now(); return true;", 20)
+        took = content(m, "return Math.round((window.fmT2 ?? 0) - window.fmT);") if there else None
+        check(who, "scrolled to, it is drawn", bool(there))
+        after = content(m, f"return Math.round({pic}.getBoundingClientRect().height);")
+        check(who, "its frame was already the right size: nothing moves", before == after and before > 60, f"{before} then {after}")
+        size = content(m, f"return {code}.reduce((n, e) => n + e.decodedBodySize, 0);")
+        print(f"usability:      a board's picture: drawn within {took} ms of scrolling to it, {round((size or 0) / 1e6, 1)} MB of local code and letters")
+
+        goto(m, f"{SERVER}/f/note/{near}", 2)
+        wait_for(m, f"return !!{pic}?.querySelector('svg')", 20)
+        time.sleep(1)
+        seen = content(m, f"""const p = {pic}, s = p.querySelector('svg'), r = p.getBoundingClientRect(), b = s.viewBox.baseVal;
+            const page = document.querySelector('main').getBoundingClientRect();
+            const all = [...s.querySelectorAll('path, text, image')].map((e) => e.getBoundingClientRect());
+            return {{ json: /"elements"|strokeColor/.test(document.querySelector('main').textContent), words: s.querySelector('text')?.textContent,
+              image: s.querySelectorAll('image').length, links: s.querySelectorAll('a').length, within: r.left >= page.left && r.right <= page.right + 1,
+              out: all.filter((e) => e.left < r.left - 1 || e.right > r.right + 1 || e.top < r.top - 1 || e.bottom > r.bottom + 1).length,
+              shape: Math.abs(r.width / r.height - b.width / b.height) / (b.width / b.height), marks: all.length,
+              letters: [...document.fonts].some((f) => /Excalifont/.test(f.family) && f.status === 'loaded') }};""")
+        check(who, "in the note: a picture, not the board's JSON", seen["words"] == "Two steps" and not seen["json"] and seen["marks"] >= 4 and seen["image"] == 1, str(seen))
+        check(who, "in the board's own hand-drawn letters", seen["letters"], str(seen))
+        check(who, "whole, inside its frame and the page, in its own shape", seen["within"] and not seen["out"] and seen["shape"] < 0.05, str(seen))
+        check(who, "a link on the board is no second thing to press", seen["links"] == 0)
+        layout(m, who, "a note with a board")
+        for theme in ("light", "dark"):
+            content(m, f"window.fmTheme ??= document.documentElement.dataset.theme; document.documentElement.dataset.theme = '{theme}'; return 1;")
+            time.sleep(0.4)
+            shot = m.cmd("WebDriver:TakeScreenshot", {"full": False, "hash": False})["value"]
+            (work / f"board-in-note-{theme}.png").write_bytes(base64.b64decode(shot))
+
+        # Drawn on elsewhere while this note is open: the picture follows, and the note stays where it is.
+        content(m, "const b = [document.scrollingElement, ...document.querySelectorAll('main, main *')].filter((e) => e.scrollHeight > e.clientHeight + 4 && (e === document.scrollingElement || /auto|scroll/.test(getComputedStyle(e).overflowY))).sort((a, b) => b.scrollHeight - a.scrollHeight)[0]; window.fmBox = b; b.scrollTop = 120; return 1;")
+        time.sleep(0.5)
+        now = bc.post("/api/get", {"id": board})
+        bc.post("/api/update_body", {"id": board, "body": board_scene("Three steps", 3), "base": now.get("version", "")})
+        check(who, "the board drawn on elsewhere: the picture follows", bool(wait_for(m, f"return {pic}?.querySelector('text')?.textContent === 'Three steps'", 15)))
+        check(who, "and the note stays where it was", abs(content(m, "return window.fmBox.scrollTop") - 120) <= 3, str(content(m, "return window.fmBox.scrollTop")))
+
+        def point(find: str) -> list:
+            return content(m, f"const r = {find}.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round((Math.max(r.top, 80) + Math.min(r.bottom, innerHeight)) / 2)];")
+
+        def press(find: str) -> None:
+            x, y = point(find)
+            m.cmd("WebDriver:PerformActions", {"actions": [{"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": [
+                {"type": "pointerMove", "duration": 0, "origin": "viewport", "x": x, "y": y}, {"type": "pointerDown", "button": 0}, {"type": "pointerUp", "button": 0}]}]})
+            m.cmd("WebDriver:ReleaseActions", {})
+
+        # Pressed with the mouse: the board opens beside the note, as any note linked there. Drawn on,
+        # the picture in the note follows; closed, the note is where it was.
+        canvas = "document.querySelector('aside.item .board-host canvas.interactive')"
+        marks = f"return {pic}?.querySelectorAll('svg path').length ?? 0;"
+        press(pic)
+        SEEN = "const r = %s?.getBoundingClientRect(); return !!r && r.width > 250 && r.height > innerHeight * 0.5;"
+        check(who, "pressed, the board opens beside the note, with room to draw on", bool(wait_for(m, SEEN % canvas, 20)), str(content(m, f"const r = {canvas}?.getBoundingClientRect(); return [location.pathname, r?.width, r?.height];")))
+        time.sleep(1.5)
+        layout(m, who, "a board beside a note")
+        had = content(m, marks)
+        content(m, "document.querySelector('aside.item .excalidraw').focus(); return 1;")
+        m.cmd("WebDriver:PerformActions", {"actions": [{"type": "key", "id": "k", "actions": [{"type": "keyDown", "value": "r"}, {"type": "keyUp", "value": "r"}]}]})
+        time.sleep(0.3)
+        x, y = point(canvas)
+        drag(m, (x - 40, y + 60), (x + 60, y + 130))
+        time.sleep(3)
+        shot = m.cmd("WebDriver:TakeScreenshot", {"full": False, "hash": False})["value"]
+        (work / "board-beside.png").write_bytes(base64.b64decode(shot))
+        check(who, "drawn on there, the picture in the note follows", bool(wait_for(m, marks.replace("return", "return (").replace(" ?? 0;", f" ?? 0) > {had};"), 15)), f"{had} then {content(m, marks)}")
+        content(m, "const b = [...document.querySelectorAll('aside.item button')].find((b) => /^close/i.test(b.getAttribute('aria-label') || b.title || '')); b?.click(); return !!b;")
+        check(who, "the board closed", bool(wait_for(m, "return !document.querySelector('aside.item .board-host')", 10)))
+        time.sleep(0.6)
+        check(who, "the note is where it was", abs(content(m, "return window.fmBox.scrollTop") - 120) <= 3, str(content(m, "return window.fmBox.scrollTop")))
+
+        # Writing in the note: the picture stays a picture, and pressing it still opens the board.
+        press("[...document.querySelectorAll('main p')].find((p) => p.textContent.startsWith('Paragraph 2 '))")
+        check(who, "writing in the note: the board is still a picture", bool(wait_for(m, "return !!document.querySelector('.cm-content .board-picture svg')", 20)))
+        press("document.querySelector('.cm-content .board-picture')")
+        check(who, "and opens when pressed there", bool(wait_for(m, SEEN % canvas, 20)))
+
+        # A narrow window: the board takes the note's place, and Back is the note where it was left.
+        m.cmd("WebDriver:SetWindowRect", {"width": 700, "height": 860})
+        goto(m, f"{SERVER}/f/note/{near}", 2)
+        wait_for(m, f"return !!{pic}?.querySelector('svg')", 20)
+        tall = "[document.scrollingElement, ...document.querySelectorAll('main, main *')].filter((e) => e.scrollHeight > e.clientHeight + 4 && (e === document.scrollingElement || /auto|scroll/.test(getComputedStyle(e).overflowY))).sort((a, b) => b.scrollHeight - a.scrollHeight)[0]"
+        content(m, f"{tall}.scrollTop = 120; return 1;")
+        time.sleep(0.6)
+        inside = content(m, f"const r = {pic}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth;")
+        check(who, "in a narrow window the picture fits the width", inside is True)
+        layout(m, who, "a note with a board, narrow")
+        press(pic)
+        check(who, "narrow: pressed, the board takes the note's place", bool(wait_for(m, f"if (!location.pathname.endsWith('{board}')) return false; " + SEEN % "document.querySelector('.board-host canvas.interactive')", 20)), str(content(m, "return location.pathname")))
+        content(m, "history.back(); return 1;")
+        check(who, "Back: the note, its picture there", bool(wait_for(m, f"return location.pathname.endsWith('{near}') && !!{pic}?.querySelector('svg')", 20)), str(content(m, "return location.pathname")))
+        time.sleep(1)
+        top = content(m, f"return {tall}.scrollTop;")
+        check(who, "and where it was left", abs(top - 120) <= 3, f"left at 120px, now {top}px")
+        same = bc.post("/api/get", {"id": near}).get("body", "")
+        check(who, "with the note's text as it was", same.startswith(f"First words.\n\n![](note:{board})") and same.rstrip().endswith(filler[-40:]), same[:120])
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the walk ran to its end", False, f"{repr(e)[:300]} {traceback.format_exc()[-400:]}")
+    bc.stop(ff)
+
+
+def a_board_exported(ff: Path, work: Path) -> None:
+    """**A note with a board, taken out of formicaria** (2026-12-19): ⋯ → Export → Web page and → PDF, with
+    the board far down the note and never scrolled to. Both files hold its picture, in light."""
+    who = "someone exporting a note with a board"
+    board = bc.post("/api/create_notes", {"vault": "", "notes": [{"title": "Export board", "body": board_scene("Exported steps")}]})[0]["id"]
+    bc.post("/api/set_property", {"id": board, "key": "view", "value": "board"})
+    filler = "\n\n".join(f"Paragraph {i} before the board, with words enough for a line of its own." for i in range(1, 61))
+    note = bc.post("/api/create_notes", {"vault": "", "notes": [{"title": "To export", "body": f"{filler}\n\n![](note:{board})\n\nLast words."}]})[0]["id"]
+    out = work / "exported"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir()
+    pdf = out / "note.pdf"
+    m = launch(ff, work / "profile-export", f"{SERVER}/f/note/{note}",
+               f'user_pref("browser.download.dir", "{out}");\nuser_pref("browser.download.folderList", 2);\n'
+               'user_pref("print.always_print_silent", true);\nuser_pref("print_printer", "Mozilla Save to PDF");\n'
+               'user_pref("print.printer_Mozilla_Save_to_PDF.print_to_file", true);\n'
+               f'user_pref("print.printer_Mozilla_Save_to_PDF.print_to_filename", "{pdf}");\n')
+
+    def choose(words: str) -> bool:
+        """⋯ → Export → the entry that says so."""
+        for find in ("main button[title*='ptions'], main button[aria-label*='ptions']", "Export", words):
+            by = f"[...document.querySelectorAll({json.dumps(find)})].find((b) => b.offsetParent)" if "[" in find else \
+                f"[...document.querySelectorAll('button')].find((b) => b.offsetParent && b.textContent.trim().startsWith({json.dumps(find)}))"
+            if not wait_for(m, f"const b = {by}; b?.click(); return !!b;", 8):
+                print(f"usability:      not found: {find}; buttons: {content(m, 'return [...document.querySelectorAll(`main button`)].filter((b) => b.offsetParent).map((b) => b.getAttribute(`aria-label`) || b.textContent.trim()).slice(0, 30)')}")
+                return False
+            time.sleep(0.4)
+        return True
+    try:
+        check(who, "set up: the board far down is not drawn", bool(wait_for(m, "const p = document.querySelector('.board-picture'); return p && !p.querySelector('svg')", 20)))
+        check(who, "⋯ → Export → Web page", choose("Web page"))
+        page = None
+        for _ in range(80):
+            page = next(iter(out.glob("*.html")), None)
+            if page and page.stat().st_size and not list(out.glob("*.part")):
+                break
+            time.sleep(0.25)
+        html = page.read_text() if page else ""
+        check(who, "the web page holds the board's picture, with its words and photo", "<svg" in html and "Exported steps" in html and "data:image/png" in html, f"{page}, {len(html)} characters")
+        check(who, "and no button to nowhere, nor the board's JSON", bool(html) and "board-picture" not in html and '"elements"' not in html)
+        check(who, "⋯ → Export → PDF", choose("PDF"))
+        for _ in range(120):
+            if pdf.exists() and b"%%EOF" in pdf.read_bytes()[-2048:]:
+                break
+            time.sleep(0.25)
+        check(who, "a PDF is made", pdf.exists() and pdf.stat().st_size > 5000, str(list(out.iterdir())))
+        check(who, "the page is formicaria's again after", bool(wait_for(m, "return !document.querySelector('.print-page') && !document.documentElement.classList.contains('printing') && !!document.querySelector('main .read')", 10)))
+        # While it is being written, the same entries give the same note.
+        page_file = page
+        if page_file:
+            page_file.rename(out / "read.html")
+        content(m, "document.querySelector('main .read p').click(); return 1;")
+        check(who, "set up: the note is being written", bool(wait_for(m, "return !!document.querySelector('main .cm-content')", 15)))
+        check(who, "⋯ → Export → Web page, while writing", choose("Web page"))
+        again = None
+        for _ in range(60):
+            again = next((f for f in out.glob("*.html") if f.name != "read.html" and f.stat().st_size), None)
+            if again and not list(out.glob("*.part")):
+                break
+            time.sleep(0.25)
+        said = again.read_text() if again else ""
+        check(who, "the whole note and its board, while writing too", "Paragraph 60 " in said and "<svg" in said and "Last words." in said, f"{again}, {len(said)} characters")
+        page = out / "read.html" if page_file else None
+        # The PDF, read in the browser's own viewer: every page of the note, and nothing but the note.
+        goto(m, pdf.as_uri(), 2)
+        wait_for(m, "return !!(window.wrappedJSObject || window).PDFViewerApplication?.pdfDocument", 20)
+        got = content(m, """return (async () => { const d = (window.wrappedJSObject || window).PDFViewerApplication.pdfDocument; let t = '';
+            for (let i = 1; i <= d.numPages; i++) { const c = await (await d.getPage(i)).getTextContent(); for (const x of c.items) t += x.str + ' '; }
+            return { pages: d.numPages, text: t.replace(/\\s+/g, ' ') }; })();""") or {}
+        text = got.get("text", "")
+        check(who, "the PDF holds the whole note, over its pages: first words, last words, the board", got.get("pages", 0) > 1 and all(w in text for w in ("To export", "Paragraph 1 ", "Paragraph 60 ", "Exported steps", "Last words.")), f"{got.get('pages')} pages: …{text[-200:]}")
+        check(who, "and nothing of formicaria's own page", "Find or do" not in text and "Your library" not in text.lower() and "Back up now" not in text, text[:200])
+        # Seen: the web page as a browser shows it, at the board.
+        if page:
+            goto(m, page.as_uri(), 2)
+            at = content(m, "const s = document.querySelector('svg'); s.scrollIntoView({ block: 'center' }); const r = s.getBoundingClientRect(); return [r.width, r.height, r.right <= innerWidth];")
+            check(who, "opened on its own, the picture has its size and fits", at[0] > 200 and at[1] > 60 and at[2], str(at))
+            (work / "board-exported.png").write_bytes(base64.b64decode(m.cmd("WebDriver:TakeScreenshot", {"full": False, "hash": False})["value"]))
+        m.cmd("Marionette:Quit", {"flags": ["eAttemptQuit"]})
+    except Exception as e:  # noqa: BLE001
+        check(who, "the walk ran to its end", False, f"{repr(e)[:300]} {traceback.format_exc()[-400:]}")
+    bc.stop(ff)
+
+
 def a_working_session(ff: Path, work: Path) -> None:
     """**One sitting, everything at once** (the owner, 2026-12-18: *"fluid shifts, switches … not tested
     only separately but also in realistic usage scenarios"*). Two long notes (one being read, one being
@@ -2873,8 +3104,10 @@ def a_working_session(ff: Path, work: Path) -> None:
 
     def long(name: str, first: str = "") -> str:
         return first + "\n\n".join(f"Paragraph {i} of {name}, with enough words in it to be read as a line of its own." for i in range(1, 161))
+    sketch = bc.post("/api/create_notes", {"vault": "", "notes": [{"title": "Sitting board", "body": board_scene("Sitting")}]})[0]["id"]
+    bc.post("/api/set_property", {"id": sketch, "key": "view", "value": "board"})
     made = bc.post("/api/create_notes", {"vault": "", "notes": [
-        {"title": "Read here", "body": long("the one read")}, {"title": "Written here", "body": long("the one written")},
+        {"title": "Read here", "body": long("the one read", f"![](note:{sketch})\n\n")}, {"title": "Written here", "body": long("the one written")},
         {"title": "Beside here", "body": long("the one beside")},
         *[{"title": f"Session entry {i}", "body": f"Entry {i}."} for i in range(60)]]})
     reading, writing, beside, other = (made[k]["id"] for k in range(4))
@@ -3350,6 +3583,8 @@ def main() -> None:
             "into-list": lambda: bringing_into_a_list(ff, work),
             "beside": lambda: note_beside_a_page(ff, work),
             "place": lambda: note_kept_in_place(ff, work),
+            "board": lambda: a_board_in_a_note(ff, work),
+            "board-export": lambda: a_board_exported(ff, work),
             "session": lambda: a_working_session(ff, work),
         }
         # `FM_USABILITY_ONLY=media` runs one while working on it; a release runs them all.

@@ -170,6 +170,7 @@ def measure(firefox: Path, profile: Path, report: Path, urls: list[str], extra_e
         (profile / "sessionstore.jsonlz4").unlink(missing_ok=True)
         shutil.rmtree(profile / "sessionstore-backups", ignore_errors=True)
         report.unlink(missing_ok=True)
+    started = time.time()
     subprocess.Popen(
         [str(firefox / "firefox"), "--headless", "--no-remote", "--name", "formicaria-check",
          "--profile", str(profile), *urls],
@@ -177,6 +178,10 @@ def measure(firefox: Path, profile: Path, report: Path, urls: list[str], extra_e
     )
     kb = settled_kb(firefox, least=30, most=60)
     data = json.loads(report.read_text()) if report.exists() else {}
+    # Whether Firefox used its ready-made copy of the ad blocker's rules (still the one from before this
+    # start), as it does every day: a start that does has some 50 MB more to let go of (2026-12-19).
+    copy = profile / "startupCache" / "extensions-dnr.sc.lz4"
+    data["rules_copy_used"] = copy.exists() and copy.stat().st_mtime < started
     stop(firefox)
     for _ in range(30):
         if not procs_under(firefox):
@@ -1247,7 +1252,7 @@ def main() -> None:
         # the first start, and how far they got moves the figure (2026-11-18).
         for i, k in enumerate(kit):
             print(f"browser-check:      start {i + 1}: {k.get('pss_kb', 0) / 1024:.0f} MB, extensions "
-                  f"{(k.get('privacy') or {}).get('addons')}; unmodified {base[i].get('pss_kb', 0) / 1024:.0f} MB")
+                  f"{(k.get('privacy') or {}).get('addons')}, rules' copy used: {k.get('rules_copy_used')}; unmodified {base[i].get('pss_kb', 0) / 1024:.0f} MB")
         checks = {
             "the window is titled formicaria": str(first.get("title", "")).endswith("formicaria")
             and "Firefox" not in str(first.get("title", "")),

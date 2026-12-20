@@ -333,6 +333,9 @@ note (never a fragment — the file is the unit), a missing target degrades to a
 placeholder, and a note that embeds itself (or a loop) stops with a small marker
 rather than recursing forever.
 
+An embedded **whiteboard** is shown as a picture of the board, in light or dark like the rest. Press it
+to open the board: on a wide window it opens beside the note, and the picture follows as you draw.
+
 **Click a chip** and that note opens; **Back** returns to the one you came from. In the
 *Tiled* layout it opens in a pane to the right instead, with the note you came from still on
 screen, so a chain you follow stays visible; closing a pane there also closes everything to

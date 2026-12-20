@@ -9,6 +9,7 @@ import DOMPurify from 'dompurify';
 import { TEXT_TOKENS, CALLOUT_TYPES } from './render-vocab';
 import { manualBase } from './manual.svelte';
 import { markHighlight } from './markHighlight';
+import { boardPicture } from './boardPicture';
 
 // Decorative Markdown extensions, registered once at module load. **They run inside
 // `marked.parse` (below), upstream of the single `sanitize()` call — never as a post-`innerHTML`
@@ -158,6 +159,8 @@ export type NoteResolver = (id: string) => Promise<ResolvedNote | null>;
 export interface ResolvedEmbed {
   title: string | null;
   body: string;
+  /** The note is a whiteboard: shown as a picture (`boardPicture.ts`), its body is no text. */
+  board?: { open: () => void; again: () => Promise<string | null> };
 }
 export type EmbedResolver = (id: string) => Promise<ResolvedEmbed | null>;
 
@@ -239,6 +242,12 @@ async function resolveEmbeds(
     // Title is user text — textContent, never innerHTML.
     head.textContent = label || embed.title || id;
     wrap.appendChild(head);
+    if (embed.board) {
+      const title = head.textContent;
+      wrap.appendChild(boardPicture({ id, title, body: embed.body, ...embed.board }));
+      img.replaceWith(wrap);
+      continue;
+    }
     const bodyEl = document.createElement('div');
     wrap.appendChild(bodyEl);
     const nextSeen = new Set(seen);

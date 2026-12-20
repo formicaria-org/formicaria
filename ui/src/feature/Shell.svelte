@@ -210,6 +210,8 @@
     const mq = matchMedia('(min-width: 1100px)');
     const size = () => (wide = mq.matches && !side);
     size();
+    // Kept from when the window was wide: in a narrow one it would lie over the page it was beside.
+    if (!wide) item = null;
     mq.addEventListener('change', size);
     addEventListener('popstate', pop);
     // **Redo** (the parity list): Ctrl+Shift+Z / ⌘⇧Z outside the text, as the older frame has it.
@@ -409,6 +411,12 @@
   .layer,
   .item-page {
     display: contents;
+  }
+  /* **What is open beside has the whole height** (2026-12-19): a board takes the height it is given, and
+     given none it was a title over nothing. A note scrolls inside it, as on its own page. */
+  .item-page > :global(*) {
+    flex: 1 1 0;
+    min-height: 0;
   }
   /* **The panel beside the pages holds the note and nothing else** (2026-12-18): no rail, even below
      the page where it is wide, and no ✕ of the note's beside the panel's own. */

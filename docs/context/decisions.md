@@ -17802,3 +17802,107 @@ tabs: at a first start the privacy extensions are still being installed, and the
 
 **Four questions.** `#toolchain`, `#ui`. A changed default of the browser's, so it earns this entry; it
 weakens no isolation between sites. **Permitted.** Nothing new ships.
+
+## 2026-12-19 — A board in a note is a still picture that opens the board `#ui`
+
+**The owner**: *"if I embed a board in a note, there is no way to have it visualized from the note itself?
+Or is it too heavy"*. It showed the board's JSON.
+
+**Decided.**
+1. **A picture, not the canvas** (`boardPicture.ts`). Excalidraw's own `exportToSvg` draws the scene once. A
+   live canvas in a note would take the wheel and the keys from the reader, and hold React and the whole
+   editor per board. Pressing the picture opens the board, beside the note where there is room.
+2. **Loaded only near the screen.** The drawing code is the whiteboard's own lazy chunk, so nothing new
+   ships; a note whose board is far down fetches none of it. The frame has the drawing's shape from the
+   start, worked out from the elements, so nothing moves when the drawing arrives.
+3. **It follows the board**: drawn again when the board changes, here, in another tab or by a sync. Dark is
+   a filter in the stylesheet, as Excalidraw does it, so a change of theme draws nothing again.
+4. **A picture and nothing else** (`stillOnly`): a board may come from another person's vault, so scripts,
+   frames, links and images from an address are taken out. This is beside the page's own policy.
+5. **Its letters are the page's fonts.** The SVG export would write a cut-down copy of each font into each
+   picture, by a worker and WebAssembly. Excalidraw's canvas export of the words alone, one pixel wide,
+   puts the fonts in the page instead. A web page export therefore has the system's letters on a board.
+
+6. **What the walk found beside it**, fixed in `Shell.svelte`: a board opened beside a page had no height, a
+   title over nothing (a note fits its words, a board takes the height it is given, and none was given).
+   And a note kept beside a page came back over that page when the window had been made narrow; it is
+   let go there now. `usability-check` (`board`) asks how large the canvas is, not only that it exists, and
+   draws on it; the sitting (`session`) has a board in the note being read.
+
+7. **What exporting such a note showed** (`exportNote.ts`): *PDF* had printed only the part of a note on the
+   screen, since it came with 0.61.0; its words said the note printed alone, and no rule did that. It now
+   prints a copy of the note alone, in light, over as many pages as it takes. And *Export* to a web page did
+   nothing while the note was being written: it is drawn for that. `usability-check` (`board-export`)
+   takes both files through the menu and reads them, the PDF to its last words.
+
+**Rejected:** a picture kept in the vault (a second copy that goes stale and syncs), and drawing on the
+server (Excalidraw is JavaScript).
+
+**Four questions.** `#ui`. No dependency and no file in the archive. **Permitted**: extends *Whiteboard =
+embedded Excalidraw, lazy-loaded* (2026-07-15).
+
+## 2026-12-19 (later) — A video goes full screen on the phone `#track-m` `#ui`
+
+**The owner**: *"when I am watching a video in some webpage in fm android, I can never enlarge to full
+screen, even if I press the option that is in the video"*.
+
+**Found.** Android's WebView draws no full screen itself: it hands the app a view
+(`WebChromeClient.onShowCustomView`), and an app that does not take it has told the page there is none. The
+web pages' client never took it. The app's own view had the same fault: the framework's generated client
+(`RustWebChromeClient`) refuses it, so formicaria's own Videos could not either.
+
+**Decided** (`FullScreen.kt`).
+1. The view goes over the whole window; the phone's bars step aside and the screen stays on.
+2. **A wide video turns the phone on its side**, whatever its rotation lock, as players do; a tall one, or a
+   page with no video in it, stays as the phone is held. A player in another site's frame cannot be looked
+   into and is taken for wide.
+3. **Back ends it first**, before a step back in the page. So do the player's button and the tab's closing.
+4. The app's own view keeps the framework's client for everything else (`AppChrome` passes each call on). It
+   is set after the framework's, since the generated file is written anew by every build.
+
+`phone-media-check` (`full`) taps the player's button with a finger and measures: a wide and a tall video,
+the whole screen, playing on, Back, the page where it was, and a video in the app's own view.
+
+At a phone's first full screen Android lays its own words over the app (*Viewing full screen … Got it*), and they
+take Back until pressed, once for good; the check presses them.
+
+**Not covered:** the app's own view on Android 7 (its client cannot be read back there; web pages work).
+
+**Four questions.** `#track-m`, `#ui`. No permission, no dependency. **Permitted.**
+
+## 2026-12-19 (evening) — The ad blocker is there from a browser's first start `#seams` `#toolchain`
+
+`browser-check` stopped the 0.66.0 release: a new browser had no ad blocker after 20 minutes, on a line that
+fetched it in 22 s. Measured: three new browsers of five never got it, with *Block ads* on.
+
+**Cause.** Two installers of one extension: Firefox's policy (`browser.rs`, `normal_installed`) and the startup
+script (`formicaria.cfg`, `privacyAddons`). Firefox stages every install of an extension in the same file
+(`staging/<id>.xpi`) and first removes what is there, so two at once could spoil each other
+(`ERROR_FILE_ACCESS`), and the script tried once per start. The next start put it right.
+
+**Now.** The script leaves an install under way to finish, and tries again while one that is wanted is missing:
+after a failure in 10 s, then twice as long each time, to half an hour. Nine new browsers of nine had it within
+17 s; with the policy's install taken away and the first two tries made to fail, the third installed it.
+
+**Both installers stay.** The policy also gives the extension its place in private windows; the script installs
+and removes it live when the switch changes. Neither does the other's work.
+
+## 2026-12-19 (night) — What the browser's start leaves behind is let go `#seams` `#toolchain`
+
+The same release's `browser-check` then failed on memory: +11.9 %, the budget being +10 %. The release before it
+measures the same, so the budget had been met partly by luck: starts fell in two groups, some 60 MB apart, all
+of it in the main process.
+
+**Cause.** Firefox keeps the blocking rules of an extension ready-made on the disk
+(`startupCache/extensions-dnr.sc.lz4`). Eight starts after a proper quit, in turn: the two that used the copy
+took 829 and 837 MB, the six that read the extension's own lists 757–775 MB, and unmodified Firefox takes about
+738. Once a start uses the copy the next ones do too, so this was the everyday state after a fresh set-up. The
+difference is what unpacking the copy left: one collection (32 ms) took the main process from 384 MB to about
+337, with all 19,180 rules still there. Firefox had not collected it in the 100 s watched.
+
+**Now** the startup script collects once, 20 s in, when the browser is idle. `browser-check` prints which starts
+used the copy. The budget is unchanged.
+
+**Tried and dropped:** removing the copy at each start. Memory came to +2.8 %, and every start took 230 ms more
+(822 ms; the budget allowed some 680). **Ruled out on the way:** the script's new waiting (the previous one
+measures the same), and starts that load no rules.

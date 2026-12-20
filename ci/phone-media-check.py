@@ -124,6 +124,16 @@ def fixtures() -> Path:
     (d / "index.html").write_text(
         '<!doctype html><title>A clip</title><h1>A clip</h1><video controls src="clip.mpd"></video>'
     )
+    # Full screen (2026-12-19): a wide clip and a tall one, each in a player with its own button.
+    for name, size in (("wide", "320x180"), ("tall", "180x320")):
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=10:duration=20",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(d / f"{name}.mp4")], check=True)
+        (d / f"{name}.html").write_text(
+            f'<!doctype html><meta name=viewport content="width=device-width"><title>A {name} clip</title><body style="margin:0">'
+            f'<div id=box><video id=v src="{name}.mp4" muted loop playsinline style="width:60vw"></video></div>'
+            '<button id=big style="display:block;width:80vw;height:20vw" onclick="document.fullscreenElement ? document.exitFullscreen() : '
+            'box.requestFullscreen().then(() => (window.fmFull = 1), (e) => (window.fmFull = String(e)))">Full screen</button>'
+        )
     return d
 
 
@@ -261,10 +271,11 @@ class Cdp:
             if b1 & 0x80:
                 return out.decode()
 
-    def evaluate(self, js: str):
+    def evaluate(self, js: str, gesture: bool = False):
+        """`gesture`: as if a person had just touched the page, which full screen asks for."""
         self.n += 1
         self._send(json.dumps({"id": self.n, "method": "Runtime.evaluate",
-                               "params": {"expression": js, "awaitPromise": True, "returnByValue": True}}))
+                               "params": {"expression": js, "awaitPromise": True, "returnByValue": True, "userGesture": gesture}}))
         while True:
             r = json.loads(self._recv())
             if r.get("id") == self.n:
@@ -1308,6 +1319,101 @@ def journal_tapped_low(cdp) -> None:
     time.sleep(1.5)
 
 
+def until(what, secs: float = 10):
+    """`what()` once it is true, or its last answer."""
+    end = time.time() + secs
+    while True:
+        got = what()
+        if got or time.time() > end:
+            return got
+        time.sleep(0.4)
+
+
+def got_it() -> None:
+    """Android's own words at a phone's first full screen (*Viewing full screen … Got it*) lie over the app
+    and take Back until they are pressed, once for good (seen 2026-12-19): pressed, as a person does."""
+    def tip() -> bool:
+        return "ImmersiveModeConfirmation" in next((l for l in adb("shell", "dumpsys", "window", check_rc=False).splitlines() if "mCurrentFocus" in l), "")
+    if not until(tip, 3):
+        return
+    adb("shell", "uiautomator", "dump", "/sdcard/fm-ui.xml", check_rc=False)
+    xml = adb("shell", "cat", "/sdcard/fm-ui.xml", check_rc=False) or ""
+    at = re.search(r'text="Got it"[^>]*?bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
+    if at:
+        x1, y1, x2, y2 = (int(v) for v in at.groups())
+        adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+        until(lambda: not tip())
+    say(f"Android's own full-screen tip: {'pressed Got it' if at else 'no Got it found'}")
+
+
+def video_full_screen(cdp, port: int) -> None:
+    """**A video's full screen on the phone** (2026-12-19; the owner: *"I can never enlarge to full screen,
+    even if I press the option that is in the video"*). The player's own button, tapped with a finger:
+    the video has the whole screen, bars and all, a wide one on its side, a tall one upright. Back
+    ends it and leaves the page as it was; so does the page's own button. In the app's own view too."""
+    w, h = (int(x) for x in re.search(r"(\d+)x(\d+)", adb("shell", "wm", "size")).groups())
+    short, long = min(w, h), max(w, h)
+    SIZE = "({ on: !!document.fullscreenElement, w: Math.round(innerWidth * devicePixelRatio), h: Math.round(innerHeight * devicePixelRatio) })"
+
+    def covers(view, wide: bool):
+        s = view.evaluate(SIZE)
+        want = (long, short) if wide else (short, long)
+        return s["on"] and abs(s["w"] - want[0]) <= 8 and abs(s["h"] - want[1]) <= 8
+
+    for name in ("wide", "tall"):
+        opened = cdp.evaluate(OPEN_JS % json.dumps(f"http://10.0.2.2:{port}/{name}.html"))
+        view = page_view(f"/{name}.html")
+        if not view:
+            check(f"full screen: the page with a {name} video opens", False, json.dumps(opened))
+            continue
+        if not until(lambda: view.evaluate("(document.getElementById('v')?.videoWidth ?? 0) > 0 && !!document.getElementById('big')"), 20):
+            check(f"full screen: the {name} video loads", False, str(view.evaluate("document.body?.innerText")))
+            continue
+        before = until(page_bounds)  # with the video still: Android's dump waits for a still screen
+        view.evaluate("document.getElementById('v').play().catch(() => 0)")
+        at = view.evaluate("(() => { const r = document.getElementById('big').getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()")
+        if not before:
+            check(f"full screen: the page with a {name} video is shown", False, "no page on the screen")
+            continue
+        adb("shell", "input", "tap", str(int(before[0][0] + at[0])), str(int(before[0][1] + at[1])))
+        ok = until(lambda: covers(view, name == "wide"))
+        (WORK / f"full-{name}.png").write_bytes(subprocess.run([ADB, "-s", SERIAL, "exec-out", "screencap", "-p"], capture_output=True, timeout=60).stdout)
+        check(f"full screen: the player's button gives a {name} video the whole screen, {'on its side' if name == 'wide' else 'upright'}",
+              bool(ok), f"{view.evaluate(SIZE)} of {long}x{short}; the page heard {view.evaluate('window.fmFull ?? null')}")
+        moving = view.evaluate("(async () => { const v = document.getElementById('v'), a = v.currentTime; await new Promise((r) => setTimeout(r, 900)); return v.currentTime !== a; })()")
+        check(f"full screen: the {name} video plays on", bool(moving))
+        view.evaluate("document.getElementById('v').pause()")
+        got_it()
+        adb("shell", "input", "keyevent", "4")
+        out = until(lambda: not view.evaluate(SIZE)["on"] and page_bounds() == before)
+        check(f"full screen: Back ends it, and the page is where it was ({name})",
+              bool(out) and view.evaluate("location.pathname") == f"/{name}.html", f"{view.evaluate(SIZE)}; page {page_bounds()}, was {before}")
+        view.evaluate("document.getElementById('v').requestFullscreen()", gesture=True)
+        again = until(lambda: covers(view, name == "wide"))
+        view.evaluate("document.exitFullscreen()")
+        check(f"full screen: the video's own control too, and out again from the page ({name})",
+              bool(again) and bool(until(lambda: page_bounds() == before)), f"again {again}; page {page_bounds()}, was {before}")
+        cdp.evaluate(CLOSE_JS)
+    # The app's own view: a video kept in formicaria.
+    was = cdp.evaluate(SIZE)
+    cdp.evaluate(f"(() => {{ const v = document.createElement('video'); v.id = 'fm-full'; v.controls = true; v.width = 100; document.body.append(v); return v.requestFullscreen().then(() => 1, (e) => String(e)); }})()", gesture=True)
+    ok = until(lambda: covers(cdp, True))
+    check("full screen: a video in formicaria's own pages has the whole screen", bool(ok), json.dumps(cdp.evaluate(SIZE)))
+    adb("shell", "input", "keyevent", "4")
+    out = until(lambda: cdp.evaluate(SIZE) == was)
+    check("full screen: Back ends it, and formicaria is as it was", bool(out), f"{cdp.evaluate(SIZE)}, was {was}")
+    cdp.evaluate("document.getElementById('fm-full')?.remove()")
+    # The rest of that view's client is the framework's still: a question is asked on the screen.
+    cdp.evaluate("setTimeout(() => { window.fmAnswer = confirm('Asked by the phone check'); }, 0)")
+
+    def asked():
+        adb("shell", "uiautomator", "dump", "/sdcard/fm-ui.xml", check_rc=False)
+        return "Asked by the phone check" in (adb("shell", "cat", "/sdcard/fm-ui.xml", check_rc=False) or "")
+    seen = until(asked)
+    adb("shell", "input", "keyevent", "4")
+    check("formicaria's own questions are still asked on the phone", bool(seen))
+
+
 def new_tab_on_the_phone(cdp) -> None:
     """The ＋ sheet on the phone (2026-11-25; the owner: its last row of features lay under Android's
     back and home buttons). Tapped for real, so the field it focuses brings the keyboard up; then
@@ -1438,6 +1544,8 @@ def main() -> None:
         if not only or "fire" in only:
             fire_on_the_phone(cdp)
         port = srv.server_address[1]
+        if not only or "full" in only:
+            video_full_screen(cdp, port)
         for name, page, pick, nth, least, keep, into in CASES:
             local = "{port}" in page
             page = page.replace("{port}", str(port))

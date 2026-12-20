@@ -34,6 +34,10 @@ cp "$root/mobile/android/kotlin/MainActivity.kt" "$pkg_dir/MainActivity.kt"
 #     gets at its start; `MainActivity` calls them. Ad and tracker blocking lives in `Blocker`.
 cp "$root/mobile/android/kotlin/PagePrivacy.kt" "$pkg_dir/PagePrivacy.kt"
 
+# 2a-) **A video's full screen** (`decisions.md` 2026-12-19): the view Android hands over, put over
+#      everything; for the web pages and for the app's own view.
+cp "$root/mobile/android/kotlin/FullScreen.kt" "$pkg_dir/FullScreen.kt"
+
 
 # 2a') **Save media on the phone** (`decisions.md` 2026-11-17): yt-dlp and Python inside the
 #      app (youtubedl-android, GPL-3.0: the phone APK is distributed under GPL-3.0 because of it; the

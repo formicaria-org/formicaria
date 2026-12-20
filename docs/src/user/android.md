@@ -97,6 +97,8 @@ At the bottom of the screen (or the top: **Settings → Appearance → The bar**
   [Saving media](./media.md)), **⋮** (**Save this page** as a note of its own, **Save media**, **This
   site's privacy**), and **🔥** at the right end: forget the web's data and close its tabs, after one
   question ([Forget web data](./privacy.md#forget-web-data-)).
+- **Full screen**, the button in a video's own player: the video takes the whole screen, a wide one
+  on its side. **Back** returns to the page.
 - **Hold a video, a sound or an image** on a page: **Save this video** (or sound), or for an image
   **Bring the image into your note** and **Save media from this page**.
 - **Your tabs**, side by side in one row: each is one thing, a feature (Notes, Tasks, Agenda, Food

@@ -666,6 +666,91 @@ body {
   font-weight: 600;
   color: var(--text-subtle);
 }
+/* A board in a note: a still picture of it (`boardPicture.ts`), one button. The frame takes the
+   drawing's shape before it is drawn; the drawing is fitted into it, whole. */
+.board-picture {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  overflow: hidden;
+  cursor: pointer;
+}
+.board-picture:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.board-paper {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.board-paper > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Dark as the board itself goes dark: turned over, and its photos turned back. */
+:root:not([data-theme='light']) .board-picture:not(.board-said) .board-paper {
+  filter: invert(93%) hue-rotate(180deg);
+}
+:root:not([data-theme='light']) .board-paper image {
+  filter: invert(100%) hue-rotate(180deg) saturate(1.25);
+}
+.board-picture.board-said {
+  padding: var(--space-3);
+  color: var(--text-subtle);
+  font: inherit;
+  text-align: left;
+}
+@media print {
+  :root .board-picture .board-paper,
+  :root .board-paper image {
+    filter: none !important;
+  }
+}
+/* A note printed (⋯ → Export → PDF, `exportNote.ts`): a copy of it, alone, down as many pages as it takes. */
+.print-page {
+  display: none;
+}
+@media print {
+  :root.printing body > :not(.print-page) {
+    display: none !important;
+  }
+  :root.printing,
+  :root.printing body {
+    height: auto;
+    overflow: visible;
+    background: #fff;
+  }
+  :root.printing .print-page {
+    display: block;
+  }
+  .print-page > .read {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  /* Nothing scrolls on paper. */
+  .print-page > .read > :is(table, pre) {
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
+    translate: none !important;
+    overflow: visible !important;
+  }
+  .print-page pre {
+    white-space: pre-wrap;
+  }
+  .print-page :is(img, .note-embed, .board-picture, .mermaid-diagram, tr) {
+    break-inside: avoid;
+  }
+}
 .read .note-embed-cycle {
   color: var(--muted);
   font-style: italic;

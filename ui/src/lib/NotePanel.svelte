@@ -706,11 +706,29 @@
     return n && { id: n.id, type: n.type, title: n.title, status: n.status };
   }
 
+  /** ⋯ → Export, as the note reads. Being written, there is no reading view on the page: one is drawn. */
+  async function exported(to: (title: string, read: HTMLElement) => Promise<void>) {
+    if (!note) return;
+    try {
+      let read = content;
+      if (!read) {
+        read = document.createElement('div');
+        await renderInto(read, draft, resolveAsset, resolveNote, resolveEmbed);
+      }
+      await to(noteName(note) ?? 'note', read);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
   // A `![alt](note:id)` embed needs the target's body to render it inline. `get` returns it; the
   // recursion depth/cycle guard lives in render.ts. A missing target degrades to a placeholder.
   async function resolveEmbed(refId: string): Promise<ResolvedEmbed | null> {
     const n = await getNote(refId).catch(() => null);
-    return n && { title: n.title, body: n.body };
+    if (!n) return null;
+    if (n.props?.view !== 'board') return { title: n.title, body: n.body };
+    const again = async () => (await getNote(refId))?.body ?? null;
+    return { title: n.title, body: n.body, board: { open: () => onnavigate?.(refId), again } };
   }
 
   // One delegated listener for every chip and checkbox in the pane — both are created by
@@ -3491,7 +3509,7 @@
                       onclick={() => {
                         optionsOpen = false;
                         exportOpen = false;
-                        setTimeout(exportPdf, 50);
+                        void exported(exportPdf);
                       }}>PDF (print)</button
                     >
                     <button
@@ -3499,10 +3517,7 @@
                       onclick={() => {
                         optionsOpen = false;
                         exportOpen = false;
-                        if (content)
-                          exportHtml(noteName(note!) ?? 'note', content).catch(
-                            (e) => (error = String(e)),
-                          );
+                        void exported(exportHtml);
                       }}>Web page (.html)</button
                     >
                   </div>

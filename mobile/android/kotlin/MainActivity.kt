@@ -39,6 +39,8 @@ import org.json.JSONTokener
 
 class MainActivity : TauriActivity() {
   private var wv: WebView? = null
+  /// A video's full screen, from a web page or the app's own. See `FullScreen`.
+  private val full by lazy { FullScreen(this) }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -1093,6 +1095,8 @@ class MainActivity : TauriActivity() {
     giveScripts(id, page)
     page.webChromeClient = object : WebChromeClient() {
       override fun onReceivedTitle(view: WebView, title: String?) = tellApp(id, view)
+      override fun onShowCustomView(view: View, callback: CustomViewCallback) = full.enter(page, view, callback)
+      override fun onHideCustomView() { full.leave() }
     }
     // **A long press on an image or a link offers it** (text keeps Android's own selection): bring it
     // into the note, or open the link as a page item of its own.
@@ -1357,6 +1361,7 @@ class MainActivity : TauriActivity() {
     fun close(id: String) {
       runOnUiThread {
         val page = pages.remove(id) ?: return@runOnUiThread
+        if (full.page === page) full.leave()
         scripts.remove(id)
         counts.remove(id)
         seenMedia.remove(id)
@@ -1472,6 +1477,8 @@ class MainActivity : TauriActivity() {
     // one, so this one is asked first).
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
+        // A video's full screen ends first; the page under it stays where it was.
+        if (full.leave()) return
         val shown = pages.filter { it.value.visibility == View.VISIBLE }
         val page = shown[lastShown] ?: shown.values.firstOrNull()
         if (page != null && page.canGoBack()) {
@@ -1492,6 +1499,10 @@ class MainActivity : TauriActivity() {
       }
     })
     current = java.lang.ref.WeakReference(this)
+    // The framework sets its own client right after this call; posted, so ours goes over it.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) webView.post {
+      webView.webChromeClient?.let { if (it !is AppChrome) webView.webChromeClient = AppChrome(it, full, webView) }
+    }
 
     // **Applied before the page's own CSS**, on every navigation, so there is no frame in which
     // the app is laid out against a zero inset. Feature-gated exactly as `RustWebView.kt` gates
