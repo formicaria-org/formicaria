@@ -99,14 +99,13 @@ Then press **Open in formicaria** to go to the note. It is yours: edit it, tag i
   looked at last, any note, or a new one. (On web pages, the same icon; see below.)
 - **A note beside your pages**: press **◫** in the tab row (or **Alt+Shift+B**). A panel opens next to
   the page, with the cursor in a box that **finds a note** (or a view): **Enter** opens the note found
-  first. **It stays as you change tabs**, at the place you left it, so one note serves every page you
-  have open, and what you bring in from any of them goes into it.
+  first. **It stays as you change tabs**, every tab alike (web pages, PDFs, Home, a note's own tab), at
+  the place you left it, so one note serves every tab you have open, and what you bring in from any of
+  them goes into it.
   - **On any side**: the panel's side button puts it right, left, below or above the page. Drag its edge
     to size it (double-click: back to its first size). Both are remembered.
   - **🔍** finds another note for it; **←** goes back. A note you open from it stays in it; a web
     address opens in a tab.
-  - It steps aside on formicaria's own tabs (Home, Notes…) and returns on the next web page. Press
-    **◫** there to have it there too.
   - **✕**, **◫** or **Alt+Shift+B** closes it; **◫** again brings it back where it was. Your note is
     saved as you write, so closing loses nothing.
 - **Every tab is where you left it**, a note you are reading or writing too, also when the browser put

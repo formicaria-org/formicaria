@@ -17664,6 +17664,9 @@ in the archive. **Permitted.**
 
 ## 2026-12-18 — The note beside is the window's, not a tab's: a panel that stays while the tabs change `#ui`
 
+> **SUPERSEDED in part** (2026-12-21 → *The note beside stays on every tab*): point 3, its stepping
+> aside on formicaria's own pages, is gone.
+>
 > **Supersedes in part** 2026-12-07 (evening) (◫ joins a tab to the page in Firefox's split view), and
 > **brings back in part** what *one server, many views* (2026-11-17) removed, the docked panel.
 
@@ -17906,3 +17909,63 @@ used the copy. The budget is unchanged.
 **Tried and dropped:** removing the copy at each start. Memory came to +2.8 %, and every start took 230 ms more
 (822 ms; the budget allowed some 680). **Ruled out on the way:** the script's new waiting (the previous one
 measures the same), and starts that load no rules.
+
+## 2026-12-21 — The note beside stays on every tab, formicaria's own too `#ui`
+
+> **Supersedes** point 3 of 2026-12-18 (*The note beside is the window's*): it stepped aside on formicaria's
+> own pages, and came back on a web page or when ◫ was pressed on that tab.
+
+**The owner:** *"I have multiple tabs open, usually for websearch, email and other things like pdf files but I
+want to be able to switch between them while still maintaining notes or other view fixed on my preferred
+location … if I switch tab the view goes away, as if it was tab related"*.
+
+**Found.** Any tab whose address is formicaria's counted as formicaria's own, so a PDF of the vault (in
+Firefox's viewer, from `/api/blob/…`), Home and a note's tab each hid the panel. It came back on the next web
+page: to the person it went and came at random. `usability-check` changed tabs between web pages only, so
+it checked the stepping aside as wanted behaviour.
+
+**Decided.** The panel is shown while it is open, whatever tab is in front: only ◫, ✕ or Alt+Shift+B close
+it (`formicaria.cfg`, `showBeside`). What served the rule goes with it: the per-tab list of where ◫ was
+pressed, the wait on a tab still loading (only there so the panel did not blink), and the call to
+`showBeside` at each tab change. A note's tab showing the note the panel holds shows it twice; left as it
+is, until it is seen to matter.
+
+**Checked.** `usability-check`'s *someone reading papers with a note beside them*: with the panel open, Home,
+a note's tab and a PDF of the vault in turn, then a web page; on each the panel is there, active, holds its
+note, is not loaded again, and ◫ shows pressed. *One sitting* walks the panel through web pages and
+formicaria's own tabs and finds its place kept.
+
+**Four questions.** `#ui`. Read: 2026-12-18 and its point 4 (one thing at a time, kept), *formicaria
+contains the browser* (2026-11-16: two together only when asked; kept, the panel is asked for with ◫).
+**Contradicts** 2026-12-18 point 3: reversed here, the banner put on it. Nothing new ships: less code in
+the kit.
+
+## 2026-12-21 (later) — Two edits apart are put together; a tab shown checks its note `#sync` `#ui`
+
+**Found** by the full `usability-check` of the same day, in *one sitting* (it had passed on its own and in
+the release before): a passage was brought into the note being written while its tab was behind, the
+tab was shown, and words were typed. The save was refused (the note had changed on disk) and the note
+said *"Someone else changed this note while you had it open"*, with both versions marked in it. The words
+were kept, but nobody else had written, and the two edits were far apart. The same run's note being
+read did not show its brought-in passage within 8 s. Both depend on the tab having heard of the change
+before it is used, which a slow or missed notice breaks.
+
+**Decided.**
+1. **A refused save puts the two edits together when they do not meet** (`ui/src/lib/mergeEdits.ts`):
+   each side is the one replacement that turns the text last saved into it (`smallestChange`, as the
+   editor applies an outside change). Two that do not meet or touch are applied together and saved at
+   once; anything else is shown both ways, as before. A board's text (a scene) is never put together.
+   This is the stance of the `.md` merge driver (separate changes combine, overlapping ones are shown),
+   brought to a note being written.
+2. **A tab shown checks the note it holds, every time** (`Shell.svelte`), not only when it heard of a
+   change while behind. One request per note per tab switch, to this computer.
+
+**Checked.** `mergeEdits.test.ts` (apart, either order, one side only, a deletion, the same words, the same
+place, every pair of words two apart); `NotePanel.keepLevel.svelte.test.ts`: a change nobody announced,
+then typing elsewhere, is saved with both and says nothing (it fails on the code before), and the same
+words changed on both sides still shows both. The whole `usability-check` again.
+
+**Four questions.** `#sync`: read *A prose conflict is not turned into two notes* and *A divergent field
+keeps both* (kept: an overlap is still shown, never decided), and 2026-10-17 (*one person's devices are
+kept level*), which this completes. `#ui` 2026-12-18 (*a tab behind asks once, when it is shown*):
+widened to every time. **Permitted.** Nothing new ships: no dependency, no file.

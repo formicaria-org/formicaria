@@ -2493,8 +2493,10 @@ def note_beside_a_page(ff: Path, work: Path) -> None:
     2026-12-07: *"easy to open and close by the side of a webpage"*; 2026-12-18: *"it stays 'attached'
     to its tab … I have multiple webpages open and all can help me with the note"*). ◫ in the tab row
     (or Alt+Shift+B) opens a panel of the window: a note found there opens there, stays as it is from
-    tab to tab (never loaded again), goes on any side of the page, takes what is brought in, steps
-    aside on formicaria's own pages, and comes back at the next start."""
+    tab to tab (never loaded again), every tab alike (the owner, 2026-12-21: *"switch between them while
+    still maintaining notes or other view fixed on my preferred location"*: a PDF of the vault, Home and
+    a note's tab too), goes on any side of the page, takes what is brought in, and comes back at the next
+    start."""
     import http.server
     import threading
     who = "someone reading papers with a note beside them"
@@ -2638,17 +2640,27 @@ def note_beside_a_page(ff: Path, work: Path) -> None:
         check(who, "its edge drags, and the size is kept",
               abs(s["panelBox"][2] - (before["panelBox"][2] - 120)) < 12
               and chrome(m, "return Services.prefs.getIntPref('formicaria.beside.width', 0)") == s["panelBox"][2], f"{before} → {s}")
-        # formicaria's own pages: it steps aside, and returns on the web's.
-        s = to_tab("/f/home")
-        s = until(lambda s: s.get("panel") is None)
-        check(who, "on formicaria's own pages it steps aside, hidden to its page too",
-              s.get("panel") is None and s.get("active") is False and s.get("pressed") is False
-              and s.get("panelBox", [0, 0, 1])[2] == 0, str(s))
-        click_in_window(m, "#formicaria-beside")
-        s = until(lambda s: holds(s, listed))
-        check(who, "◫ pressed there shows it there", holds(s, listed) and "/f/home" in s.get("at", ""), str(s))
-        s = to_tab("?second")
-        check(who, "back on a web page it is there, as it was", holds(s, listed) and kept(), str(s))
+        # **Every tab alike**: formicaria's own (Home, a note's tab, a PDF of the vault), then the web's.
+        req = urllib.request.Request(f"{SERVER}/api/ingest?name=trails.pdf&vault=", method="POST",
+                                     data=two_page_pdf(["A paper kept in the vault.", "Its second page."]),
+                                     headers={"Content-Type": "application/octet-stream"})
+        h = json.load(urllib.request.urlopen(req, timeout=60))["assets"][0].split(":", 1)[1]
+        kinds = (("/f/home", "Home"), (f"/f/note/{apart}", "a note's own tab"), (f"sha256-{h}", "a PDF of the vault"))
+        for part, _ in kinds[1:]:
+            url = f"{SERVER}/f/note/{apart}" if part.startswith("/f/") else f"{SERVER}/api/blob/asset%3Asha256-{h}?kind=view"
+            chrome(m, f"gBrowser.addTab({json.dumps(url)}, {{ triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() }}); return 1;")
+        time.sleep(3)
+        for part, what in (*kinds, ("?second", "a web page")):
+            to_tab(part)
+            time.sleep(0.5)
+            s = state()
+            check(who, f"{what} in front: the note is still beside it, not loaded again",
+                  part in s.get("at", "") and holds(s, listed) and s.get("active") is True and s.get("pressed") is True
+                  and (s.get("panelBox") or [0, 0, 0])[2] > 250 and kept(), str(s))
+        opened = json.dumps([part for part, _ in kinds[1:]])
+        chrome(m, f"for (const t of gBrowser.tabs.filter((t) => {opened}.some((p) => t.linkedBrowser.currentURI.spec.includes(p)))) gBrowser.removeTab(t); return 1;")
+        s = until(lambda s: s.get("tabs") == n)
+        check(who, "set back: the tabs opened for it closed", s.get("tabs") == n, str(s))
         # What it opens: a note stays in it, a web page gets a tab.
         in_panel(m, f"window.open('{SERVER}/f/note/{other}', '_blank', 'noopener'); return 1;")
         s = until(lambda s: holds(s, other) and s.get("tabs") == n)
@@ -3213,8 +3225,10 @@ def a_working_session(ff: Path, work: Path) -> None:
         for name in "web2 read web1 list write web2 web1".split():
             show(name, 0.4)
             now = in_panel(m, SPOT)
+            seen = (chrome(m, BESIDE_STATE) or {}).get("panel")
             wrong += [f"after {name}: {was} then {now}"] if not was or now is None or abs((now or 0) - was) > 3 else []
-        check(who, "the note beside keeps its place through web pages and formicaria's own", not wrong, "; ".join(wrong)[:300])
+            wrong += [f"after {name}: not on screen"] if not seen else []
+        check(who, "the note beside stays on screen and keeps its place through web pages and formicaria's own", not wrong, "; ".join(wrong)[:300])
         chrome(m, "window.formicariaBeside(); return 1;")
         time.sleep(1)
         wrong = []

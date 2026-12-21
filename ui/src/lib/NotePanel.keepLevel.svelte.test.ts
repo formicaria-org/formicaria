@@ -121,6 +121,43 @@ describe('an open note when changes arrive', () => {
   });
 });
 
+/// A change lands on disk and nobody says so (a notice missed, or not yet heard).
+function changedUnheard(body: string) {
+  disk = { body, version: `v${Number(disk.version.slice(1)) + 1}` };
+}
+
+describe('a save refused because the note changed meanwhile', () => {
+  it('puts the two together when they touch different parts, and says nothing', async () => {
+    disk = { body: 'First paragraph.\n\nSecond paragraph.', version: 'v1' };
+    render(NotePanel, { props: { id: ID, onclose: () => {} } });
+    const editor = await openEditor();
+    changedUnheard(`${disk.body}\n\nBrought in from a page.`);
+    await fireEvent.input(editor, {
+      target: { value: 'First paragraph, written on.\n\nSecond paragraph.' },
+    });
+    await sleep(650);
+    await waitFor(() =>
+      expect(disk.body).toBe(
+        'First paragraph, written on.\n\nSecond paragraph.\n\nBrought in from a page.',
+      ),
+    );
+    expect(editor.value).toBe(disk.body);
+    expect(screen.queryByText(/Someone else changed this note/)).toBeNull();
+  });
+
+  it('shows both versions when they change the same words', async () => {
+    disk = { body: 'One line.', version: 'v1' };
+    render(NotePanel, { props: { id: ID, onclose: () => {} } });
+    const editor = await openEditor();
+    changedUnheard('One line, theirs.');
+    await fireEvent.input(editor, { target: { value: 'One line, mine.' } });
+    await sleep(650);
+    await screen.findByText(/Someone else changed this note/);
+    expect(editor.value).toContain('<<<<<<< your unsaved edit\nOne line, mine.');
+    expect(disk.body).toBe('One line, theirs.');
+  });
+});
+
 describe('what the note tells the backup loop', () => {
   it('says an edit is starting, with the note’s vault', async () => {
     render(NotePanel, { props: { id: ID, onclose: () => {} } });

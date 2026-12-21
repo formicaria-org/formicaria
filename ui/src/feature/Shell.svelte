@@ -249,21 +249,17 @@
     // **A note open here takes what was written into it elsewhere** (2026-12-18): another tab, the panel,
     // Bring in, the assistant. Only a sync said so before, so an open note kept its old text, and the
     // first word typed after was refused as someone else's edit. A note's own saves change nothing
-    // here (its version is already the one on disk). A tab behind asks once, when it is shown.
-    let stale = false;
+    // here (its version is already the one on disk). A tab behind asks when it is shown, every time
+    // (2026-12-21): a change it was not told of, or heard of late, is then on screen all the same.
     let soon: ReturnType<typeof setTimeout> | undefined;
     const taken = () => {
-      if (document.visibilityState === 'hidden') return void (stale = true);
-      stale = false;
+      if (document.visibilityState === 'hidden') return;
       clearTimeout(soon);
       soon = setTimeout(changesArrived, 300);
     };
     const stopTaking = ipc.listenChanges(taken);
     const shown = () => {
-      if (stale && document.visibilityState === 'visible') {
-        stale = false;
-        changesArrived();
-      }
+      if (document.visibilityState === 'visible') changesArrived();
     };
     document.addEventListener('visibilitychange', shown);
     // **The backup loop and the program's reminders, once for the whole tab** (`backupLoop.ts`).

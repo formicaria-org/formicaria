@@ -4,6 +4,16 @@ Honest status of rough edges, deferred work, and things that will bite you.
 Keep this current: when you fix something, delete its entry; when you hit a new
 trap, add one. Newest concerns first within each section.
 
+## Six formicaria pages may use up the browser's connections to the server (2026-12-21)
+
+Not seen yet; read off the code and Firefox's defaults. Every formicaria page in a browser holds one
+open connection for `/api/changes` (`ipc.listenChanges`, one per page since 2026-11-22), and Firefox
+allows six connections to one server (`network.http.max-persistent-connections-per-server`). With six
+formicaria pages open (tabs and the panel beside counted), every other request to the server would
+wait until one closes: the app would stand still. Fix when confirmed: one stream for the whole
+browser (one page listens and tells the others), not a raised limit. A check: seven formicaria tabs,
+and a note opened in the seventh.
+
 ## A PDF on the phone: nothing shows while it downloads (2026-12-15)
 
 A tapped PDF is fetched whole before Android's chooser opens (`MainActivity.kt` `openPdf`), and

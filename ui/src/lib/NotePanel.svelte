@@ -112,6 +112,7 @@
   import EditedBy from './EditedBy.svelte';
   import { lastEditFor } from './activity.svelte';
   import Whiteboard from './Whiteboard.svelte';
+  import { mergeEdits } from './mergeEdits';
   import ProposalReview from './ProposalReview.svelte';
   import type { Highlight, NoteDetail, ObjectMeta, ThreadMessage } from './types';
 
@@ -1551,9 +1552,24 @@
       return;
     }
     const mine = draft;
+    // What the refused write was made from: the text last saved, at `base`.
+    const from = note.body;
     const fresh = await getNote(note.id).catch(() => null);
     if (!fresh) {
       error = String(e);
+      return;
+    }
+    // **Apart, they are put together** (`mergeEdits.ts`, 2026-12-21): a passage brought in at the
+    // end while words were typed in the middle is no conflict. Saved again at once, from theirs.
+    // The draft as it is now, words typed during the wait included. A board's text is a scene, which
+    // two pieces of may not make: it is shown both ways, as before.
+    const both = isBoard ? null : mergeEdits(from, draft, fresh.body);
+    if (both !== null) {
+      note = fresh;
+      base = fresh.version;
+      draft = both;
+      saved = false;
+      await save();
       return;
     }
     loaded++;
