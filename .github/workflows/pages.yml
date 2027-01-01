@@ -64,7 +64,7 @@ jobs:
       # SHA is the commit itself).
       - id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: prefix-dev/setup-pixi@9936258fee697aff89b3fed6ca1f80a382ef694e # v0.11.3
+      - uses: prefix-dev/setup-pixi@d1af373bdf6d2a003fc7eb787cdc422fc85ab0aa # v0.11.4
         with:
           # Pinned for the reason given in desktop.yml: the pixi binary's hash is part of the cache key.
           pixi-version: v0.72.2
